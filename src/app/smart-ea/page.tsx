@@ -1811,18 +1811,19 @@ function SmartEACockpitContent() {
                                         : 'border-cyan-500/30 bg-slate-900/60'
                                 )}
                             >
-                                {/* Clickable Rectangular Summary Header */}
+                                {/* Clickable 2-Line Compact Rectangular Summary Header */}
                                 <button
                                     type="button"
                                     onClick={() => setIsFreezeVoteExpanded((prev) => !prev)}
-                                    className="w-full text-left p-2.5 sm:p-3 flex flex-col gap-2 cursor-pointer hover:bg-white/[0.02] rounded-xl transition-colors"
+                                    className="w-full text-left px-2.5 py-2 sm:px-3 sm:py-2.5 flex flex-col gap-1.5 cursor-pointer hover:bg-white/[0.02] rounded-xl transition-colors"
                                 >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2 min-w-0">
+                                    {/* LINE 1: Status + Order Count (Normal vs Frozen) */}
+                                    <div className="flex items-center justify-between gap-2 min-w-0">
+                                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                                             {isFrozenNow ? (
-                                                <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+                                                <ShieldAlert className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400 shrink-0" />
                                             ) : (
-                                                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                                                <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
                                             )}
                                             <span
                                                 className={cn(
@@ -1830,72 +1831,76 @@ function SmartEACockpitContent() {
                                                     isFrozenNow ? 'text-rose-300' : 'text-emerald-300'
                                                 )}
                                             >
-                                                {isFrozenNow
-                                                    ? eaState?.frozen_side === 'BUY' || eaState?.trade_status === 'FROZEN_BUY'
-                                                        ? `One-Side Freeze: ฝั่ง Buy หยุด • Sell ออกต่อ`
-                                                        : eaState?.frozen_side === 'SELL' || eaState?.trade_status === 'FROZEN_SELL'
-                                                        ? `One-Side Freeze: ฝั่ง Sell หยุด • Buy ออกต่อ`
-                                                        : `สถานะ Freeze (${activeCap}x${activeCap}) ทำงาน`
-                                                    : `สถานะปกติ (Armed ${eaState?.active_config?.armed_lock_trigger ?? 7}->${eaState?.active_config?.lock_opposite_at ?? 10})`}
+                                                {isFrozenNow ? (
+                                                    <>
+                                                        <span className="sm:hidden">
+                                                            {eaState?.frozen_side === 'BUY' || eaState?.trade_status === 'FROZEN_BUY'
+                                                                ? 'Freeze BUY • ออก SELL'
+                                                                : eaState?.frozen_side === 'SELL' || eaState?.trade_status === 'FROZEN_SELL'
+                                                                ? 'Freeze SELL • ออก BUY'
+                                                                : `Freeze (${activeCap}x${activeCap})`}
+                                                        </span>
+                                                        <span className="hidden sm:inline">
+                                                            {eaState?.frozen_side === 'BUY' || eaState?.trade_status === 'FROZEN_BUY'
+                                                                ? 'เข้า One-Side Freeze: ฝั่ง Buy หยุด • Sell ออกต่อ'
+                                                                : eaState?.frozen_side === 'SELL' || eaState?.trade_status === 'FROZEN_SELL'
+                                                                ? 'เข้า One-Side Freeze: ฝั่ง Sell หยุด • Buy ออกต่อ'
+                                                                : `เข้าสถานะ Freeze (${activeCap}x${activeCap}) ทำงาน`}
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <span className="sm:hidden">
+                                                            ปกติ ({eaState?.active_config?.armed_lock_trigger ?? 7}→{eaState?.active_config?.lock_opposite_at ?? 10})
+                                                        </span>
+                                                        <span className="hidden sm:inline">
+                                                            สถานะปกติ • พร้อมเฝ้าระวัง (Armed {eaState?.active_config?.armed_lock_trigger ?? 7}→{eaState?.active_config?.lock_opposite_at ?? 10})
+                                                        </span>
+                                                    </>
+                                                )}
                                             </span>
                                             <Badge
                                                 variant={isFrozenNow ? 'destructive' : 'outline'}
                                                 className={cn(
-                                                    'font-mono text-[10px] py-0 shrink-0',
+                                                    'font-mono text-[9px] sm:text-[10px] py-0 px-1.5 shrink-0',
                                                     !isFrozenNow && 'border-slate-600 text-slate-300'
                                                 )}
                                             >
                                                 B:{eaState?.open_buy ?? 0} / S:{eaState?.open_sell ?? 0}
                                             </Badge>
-                                            {trendHelpsRescue && (
-                                                <Badge variant="outline" className="border-emerald-400/60 bg-emerald-500/20 text-emerald-200 text-[10px] py-0 shrink-0">
+                                            {isFrozenNow && trendHelpsRescue && (
+                                                <Badge variant="outline" className="hidden md:inline-flex border-emerald-400/60 bg-emerald-500/20 text-emerald-200 text-[10px] py-0 shrink-0">
                                                     เทรนหนุนแก้พอร์ต
                                                 </Badge>
                                             )}
-                                            {trendDragsFreeze && (
-                                                <Badge variant="outline" className="border-amber-400/60 bg-amber-500/20 text-amber-200 text-[10px] py-0 shrink-0">
-                                                    เทรนยังลากต่อ (ดูจังหวะ TP/SL)
+                                            {isFrozenNow && trendDragsFreeze && (
+                                                <Badge variant="outline" className="hidden md:inline-flex border-amber-400/60 bg-amber-500/20 text-amber-200 text-[10px] py-0 shrink-0">
+                                                    เทรนยังลากต่อ
                                                 </Badge>
                                             )}
                                         </div>
 
                                         <div className="flex items-center gap-1.5 shrink-0">
-                                            {vcEnabled && vc ? (
-                                                <>
-                                                    <Badge
-                                                        variant="outline"
-                                                        className={cn(
-                                                            'font-mono text-[10px] py-0',
-                                                            vc.mode === 'BET_ACTIVE'
-                                                                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                                                                : vc.mode === 'ARMED'
-                                                                ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
-                                                                : 'border-slate-600 bg-slate-800/70 text-slate-300'
-                                                        )}
-                                                    >
-                                                        {vc.mode === 'BET_ACTIVE'
-                                                            ? `RESCUE ${vc.direction} ${vc.bet_lot.toFixed(2)}`
+                                            {isFrozenNow && vcEnabled && vc && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className={cn(
+                                                        'font-mono text-[9px] sm:text-[10px] py-0 px-1.5',
+                                                        vc.mode === 'BET_ACTIVE'
+                                                            ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                                                             : vc.mode === 'ARMED'
-                                                            ? `ARMED ${vc.direction}`
-                                                            : vc.mode === 'SL_DONE'
-                                                            ? `MAX ${vc.bets_opened}/${vc.max_bets}`
-                                                            : 'WAIT'}
-                                                    </Badge>
-                                                    <span
-                                                        className={cn(
-                                                            'font-mono font-extrabold text-[11px] px-2 py-0.5 rounded-md border',
-                                                            passedVote
-                                                                ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300'
-                                                                : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200'
-                                                        )}
-                                                    >
-                                                        {vc.yes_w}/{vc.total_w} ({scorePct.toFixed(0)}% / {passPct.toFixed(0)}%)
-                                                    </span>
-                                                </>
-                                            ) : (
-                                                <span className="text-[10px] font-mono text-slate-400">
-                                                    Vote Council (v2.01+)
-                                                </span>
+                                                            ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
+                                                            : 'border-slate-600 bg-slate-800/70 text-slate-300'
+                                                    )}
+                                                >
+                                                    {vc.mode === 'BET_ACTIVE'
+                                                        ? `RESCUE ${vc.direction} ${vc.bet_lot.toFixed(2)}`
+                                                        : vc.mode === 'ARMED'
+                                                        ? `ARMED ${vc.direction}`
+                                                        : vc.mode === 'SL_DONE'
+                                                        ? `MAX ${vc.bets_opened}/${vc.max_bets}`
+                                                        : 'WAIT'}
+                                                </Badge>
                                             )}
                                             <ChevronDown
                                                 className={cn(
@@ -1906,130 +1911,161 @@ function SmartEACockpitContent() {
                                         </div>
                                     </div>
 
-                                    {/* Always-Visible Compact Symbol Row: Live Trend Bias (4) + Rescue Vote (3) + Freeze Approval */}
-                                    {vcEnabled && vc && voters.length > 0 && (
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                            {/* Live 4-Voter Trend Bias Pill (matching Overview Chart: Triangle + 5 dots) */}
-                                            {tc ? (
-                                                <span
-                                                    title={`เทรนหลัก 4 ตัว (HL15, HL5, EMA5, MOM): ${tc.direction} ${tc.yes_w}/${tc.total_w}`}
-                                                    className={cn(
-                                                        'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono text-[10px] font-extrabold',
-                                                        tc.direction === 'BUY'
-                                                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                                                            : tc.direction === 'SELL'
-                                                            ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
-                                                            : 'border-slate-600 bg-slate-800/70 text-slate-300'
-                                                    )}
-                                                >
-                                                    <span className="opacity-75 font-normal">เทรน:</span>
-                                                    {tc.direction === 'BUY' ? (
-                                                        <svg viewBox="0 0 8 7" className="w-2.5 h-2.5 text-emerald-400 shrink-0">
-                                                            <polygon points="4,0 8,7 0,7" fill="currentColor" />
-                                                        </svg>
-                                                    ) : tc.direction === 'SELL' ? (
-                                                        <svg viewBox="0 0 8 7" className="w-2.5 h-2.5 text-rose-400 shrink-0">
-                                                            <polygon points="0,0 8,0 4,7" fill="currentColor" />
-                                                        </svg>
-                                                    ) : (
-                                                        <span>•</span>
-                                                    )}
-                                                    <span className="inline-flex items-center gap-[2px]">
-                                                        {[1, 2, 3, 4, 5].map((lv) => (
-                                                            <span
-                                                                key={`c-tdot-${lv}`}
-                                                                className={cn(
-                                                                    'w-[4px] h-[4px] rounded-full',
-                                                                    lv <= tc.yes_w
-                                                                        ? tc.direction === 'BUY'
-                                                                            ? 'bg-emerald-400'
-                                                                            : tc.direction === 'SELL'
-                                                                            ? 'bg-rose-400'
-                                                                            : 'bg-slate-400'
-                                                                        : 'bg-slate-600/80'
-                                                                )}
-                                                            />
-                                                        ))}
-                                                    </span>
-                                                    <span>
-                                                        {tc.yes_w}/{tc.total_w} {tc.direction !== 'NONE' ? tc.direction : ''}
-                                                    </span>
-                                                </span>
-                                            ) : (
-                                                <span
-                                                    className={cn(
-                                                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-extrabold',
-                                                        vc.direction === 'BUY'
-                                                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                                                            : vc.direction === 'SELL'
-                                                            ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
-                                                            : 'border-slate-600 bg-slate-800/70 text-slate-300'
-                                                    )}
-                                                >
-                                                    {vc.direction === 'BUY'
-                                                        ? '▲ BUY'
-                                                        : vc.direction === 'SELL'
-                                                        ? '▼ SELL'
-                                                        : '• NEUTRAL'}
-                                                </span>
-                                            )}
-                                            <span className="text-slate-600 text-xs">|</span>
-                                            <span className="text-[10px] font-mono text-slate-300 inline-flex items-center gap-1">
-                                                <span>Rescue</span>
-                                                {vc.direction === 'BUY' ? (
-                                                    <span className="text-emerald-300 font-bold">(▲ BUY):</span>
-                                                ) : vc.direction === 'SELL' ? (
-                                                    <span className="text-rose-300 font-bold">(▼ SELL):</span>
-                                                ) : (
-                                                    <span>({vc.direction}):</span>
+                                    {/* LINE 2: Normal = Trend Only | Frozen = Trend + Vote Signal & Direction */}
+                                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0">
+                                        {/* Trend Signal Pill (always visible in both Normal and Frozen) */}
+                                        {tc ? (
+                                            <span
+                                                title={`เทรนหลัก 4 ตัว (HL15, HL5, EMA5, MOM): ${tc.direction} ${tc.yes_w}/${tc.total_w}`}
+                                                className={cn(
+                                                    'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono text-[10px] font-extrabold shrink-0',
+                                                    tc.direction === 'BUY'
+                                                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                                                        : tc.direction === 'SELL'
+                                                        ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                                                        : 'border-slate-600 bg-slate-800/70 text-slate-300'
                                                 )}
+                                            >
+                                                <span className="opacity-80 font-normal">
+                                                    <span className="sm:hidden">เทรน:</span>
+                                                    <span className="hidden sm:inline">สัญญาณเทรน:</span>
+                                                </span>
+                                                {tc.direction === 'BUY' ? (
+                                                    <svg viewBox="0 0 8 7" className="w-2.5 h-2.5 text-emerald-400 shrink-0">
+                                                        <polygon points="4,0 8,7 0,7" fill="currentColor" />
+                                                    </svg>
+                                                ) : tc.direction === 'SELL' ? (
+                                                    <svg viewBox="0 0 8 7" className="w-2.5 h-2.5 text-rose-400 shrink-0">
+                                                        <polygon points="0,0 8,0 4,7" fill="currentColor" />
+                                                    </svg>
+                                                ) : (
+                                                    <span>•</span>
+                                                )}
+                                                <span className="inline-flex items-center gap-[2px]">
+                                                    {[1, 2, 3, 4, 5].map((lv) => (
+                                                        <span
+                                                            key={`c-tdot-${lv}`}
+                                                            className={cn(
+                                                                'w-[4px] h-[4px] rounded-full',
+                                                                lv <= tc.yes_w
+                                                                    ? tc.direction === 'BUY'
+                                                                        ? 'bg-emerald-400'
+                                                                        : tc.direction === 'SELL'
+                                                                        ? 'bg-rose-400'
+                                                                        : 'bg-slate-400'
+                                                                    : 'bg-slate-600/80'
+                                                            )}
+                                                        />
+                                                    ))}
+                                                </span>
+                                                <span>
+                                                    {tc.yes_w}/{tc.total_w}{' '}
+                                                    {tc.direction !== 'NONE' ? tc.direction : 'NEUTRAL'}
+                                                </span>
+                                                <span className="hidden sm:inline font-normal opacity-80">
+                                                    {tc.direction === 'BUY'
+                                                        ? '(แนวโน้มขาขึ้น)'
+                                                        : tc.direction === 'SELL'
+                                                        ? '(แนวโน้มขาลง)'
+                                                        : '(ไซด์เวย์)'}
+                                                </span>
                                             </span>
-                                            {displayEntryVoters.map((v) => {
-                                                const isOff = v.vote === 'OFF' || v.weight <= 0;
-                                                const isYes = v.vote === 'YES';
-                                                const isNo = v.vote === 'NO';
-                                                return (
-                                                    <span
-                                                        key={v.id}
-                                                        title={`${v.label} (w${v.weight}): ${isYes ? `${vc.direction} ผ่าน` : v.vote}`}
-                                                        className={cn(
-                                                            'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold',
-                                                            isOff
-                                                                ? 'border-slate-700/70 bg-slate-900/60 text-slate-500'
-                                                                : isYes
-                                                                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                                                                : isNo
-                                                                ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
-                                                                : 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                                                        )}
-                                                    >
-                                                        {isOff ? (
-                                                            <span className="text-slate-500 font-black">-</span>
-                                                        ) : isYes ? (
-                                                            vc.direction === 'BUY' ? (
-                                                                <svg viewBox="0 0 8 7" className="w-2.5 h-2.5 text-emerald-400 shrink-0">
-                                                                    <polygon points="4,0 8,7 0,7" fill="currentColor" />
-                                                                </svg>
-                                                            ) : vc.direction === 'SELL' ? (
-                                                                <svg viewBox="0 0 8 7" className="w-2.5 h-2.5 text-emerald-400 shrink-0">
-                                                                    <polygon points="0,0 8,0 4,7" fill="currentColor" />
-                                                                </svg>
-                                                            ) : (
-                                                                <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                                                            )
-                                                        ) : isNo ? (
-                                                            <XCircle className="w-3 h-3 text-rose-400 shrink-0" />
-                                                        ) : (
-                                                            <Activity className="w-3 h-3 text-amber-400 shrink-0" />
-                                                        )}
-                                                        <span>{v.id}</span>
-                                                    </span>
-                                                );
-                                            })}
-                                            {isFrozenNow && (
+                                        ) : (
+                                            <span
+                                                className={cn(
+                                                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-extrabold shrink-0',
+                                                    vc?.direction === 'BUY'
+                                                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                                                        : vc?.direction === 'SELL'
+                                                        ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                                                        : 'border-slate-600 bg-slate-800/70 text-slate-300'
+                                                )}
+                                            >
+                                                <span className="sm:hidden">เทรน:</span>
+                                                <span className="hidden sm:inline">สัญญาณเทรน:</span>
+                                                {vc?.direction === 'BUY'
+                                                    ? '▲ BUY'
+                                                    : vc?.direction === 'SELL'
+                                                    ? '▼ SELL'
+                                                    : '• NEUTRAL'}
+                                            </span>
+                                        )}
+
+                                        {/* Vote Signal & Direction: Shown ONLY when Frozen */}
+                                        {isFrozenNow && vcEnabled && vc && (
+                                            <>
+                                                <span className="text-slate-600 text-xs shrink-0">|</span>
                                                 <span
                                                     className={cn(
-                                                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold',
+                                                        'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-extrabold shrink-0',
+                                                        passedVote
+                                                            ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300'
+                                                            : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200'
+                                                    )}
+                                                >
+                                                    <span className="sm:hidden">Vote</span>
+                                                    <span className="hidden sm:inline">Vote Rescue</span>
+                                                    {vc.direction === 'BUY' ? (
+                                                        <span className="text-emerald-300">▲BUY</span>
+                                                    ) : vc.direction === 'SELL' ? (
+                                                        <span className="text-rose-300">▼SELL</span>
+                                                    ) : (
+                                                        <span>{vc.direction}</span>
+                                                    )}
+                                                    <span className="opacity-90">
+                                                        {vc.yes_w}/{vc.total_w}
+                                                    </span>
+                                                    <span className="hidden sm:inline opacity-75">
+                                                        ({scorePct.toFixed(0)}%/{passPct.toFixed(0)}%)
+                                                    </span>
+                                                </span>
+
+                                                {displayEntryVoters.map((v) => {
+                                                    const isOff = v.vote === 'OFF' || v.weight <= 0;
+                                                    const isYes = v.vote === 'YES';
+                                                    const isNo = v.vote === 'NO';
+                                                    return (
+                                                        <span
+                                                            key={v.id}
+                                                            title={`${v.label} (w${v.weight}): ${isYes ? `${vc.direction} ผ่าน` : v.vote}`}
+                                                            className={cn(
+                                                                'inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-bold shrink-0',
+                                                                isOff
+                                                                    ? 'border-slate-700/70 bg-slate-900/60 text-slate-500'
+                                                                    : isYes
+                                                                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                                                                    : isNo
+                                                                    ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+                                                                    : 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                                                            )}
+                                                        >
+                                                            {isOff ? (
+                                                                <span className="text-slate-500 font-black">-</span>
+                                                            ) : isYes ? (
+                                                                vc.direction === 'BUY' ? (
+                                                                    <svg viewBox="0 0 8 7" className="w-2 h-2 text-emerald-400 shrink-0">
+                                                                        <polygon points="4,0 8,7 0,7" fill="currentColor" />
+                                                                    </svg>
+                                                                ) : vc.direction === 'SELL' ? (
+                                                                    <svg viewBox="0 0 8 7" className="w-2 h-2 text-emerald-400 shrink-0">
+                                                                        <polygon points="0,0 8,0 4,7" fill="currentColor" />
+                                                                    </svg>
+                                                                ) : (
+                                                                    <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                                                                )
+                                                            ) : isNo ? (
+                                                                <XCircle className="w-2.5 h-2.5 text-rose-400 shrink-0" />
+                                                            ) : (
+                                                                <Activity className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                                                            )}
+                                                            <span>{v.id}</span>
+                                                        </span>
+                                                    );
+                                                })}
+
+                                                <span
+                                                    className={cn(
+                                                        'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold shrink-0',
                                                         vc.mode === 'BET_ACTIVE'
                                                             ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                                                             : vc.approved
@@ -2040,19 +2076,20 @@ function SmartEACockpitContent() {
                                                     )}
                                                 >
                                                     {vc.mode === 'BET_ACTIVE'
-                                                        ? `เปิดไม้ Rescue แล้ว @ ${vc.entry_px > 0 ? vc.entry_px.toFixed(eaState?.chart?.digits ?? 2) : '-'}`
+                                                        ? `เปิดไม้แล้ว @ ${vc.entry_px > 0 ? vc.entry_px.toFixed(eaState?.chart?.digits ?? 2) : '-'}`
                                                         : vc.approved
-                                                        ? `Vote อนุญาตออกไม้ Rescue แล้ว @ ${vc.trigger_px > 0 ? vc.trigger_px.toFixed(eaState?.chart?.digits ?? 2) : '-'}`
+                                                        ? `Vote ผ่าน @ ${vc.trigger_px > 0 ? vc.trigger_px.toFixed(eaState?.chart?.digits ?? 2) : '-'}`
                                                         : vc.reached_trigger
-                                                        ? `ถึงจุด Mirror แล้ว • รอ Vote`
-                                                        : `รอถึง Mirror @ ${vc.trigger_px > 0 ? vc.trigger_px.toFixed(eaState?.chart?.digits ?? 2) : '-'}`}
+                                                        ? 'ถึง Mirror • รอ Vote'
+                                                        : `รอ Mirror @ ${vc.trigger_px > 0 ? vc.trigger_px.toFixed(eaState?.chart?.digits ?? 2) : '-'}`}
                                                 </span>
-                                            )}
-                                            <span className="ml-auto text-[10px] text-slate-400 hidden sm:inline">
-                                                {isFreezeVoteExpanded ? 'คลิกเพื่อย่อ' : 'คลิกดูรายละเอียด'}
-                                            </span>
-                                        </div>
-                                    )}
+                                            </>
+                                        )}
+
+                                        <span className="ml-auto text-[10px] text-slate-400 hidden sm:inline shrink-0">
+                                            {isFreezeVoteExpanded ? 'คลิกเพื่อย่อ' : 'คลิกดูรายละเอียด'}
+                                        </span>
+                                    </div>
                                 </button>
 
                                 {/* Expandable Details Panel: 2 Distinct Framed Boxes (Vote Rescue + Trend Strength) */}
