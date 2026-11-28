@@ -838,8 +838,10 @@ export default function SmartTacticalOverview({
                 </div>
             )}
 
-            {/* Upper 4-Section Visual Deck: 6-col grid -> Sec 1 (1), Sec 2 (1), Sec 3 (3 = 50%), Sec 4 (1) */}
-            <div className="grid grid-cols-6 gap-1.5 sm:gap-2 items-stretch h-[176px] sm:h-[192px]">
+            {/* Upper 4-Section Visual Deck:
+                - Mobile (<sm): 6-col grid -> Sec 1 (1), Sec 2 (1), Sec 3 (3 = 50%), Sec 4 (1)
+                - Tablet/Desktop (sm+): Keep left Buy/Sell VU frames (Sec 1 & 2) fixed-width and expand only the chart (Sec 3) with a balanced rectangular aspect ratio */}
+            <div className="grid grid-cols-6 sm:grid-cols-[64px_64px_minmax(0,1fr)_84px] md:grid-cols-[68px_68px_minmax(0,1fr)_96px] lg:grid-cols-[72px_72px_minmax(0,1fr)_104px] gap-1.5 sm:gap-2 items-stretch h-[176px] sm:h-auto">
                 {/* =========================================================
                     SECTION 1 (1/6 width): Interlocked Freeze VU (30 Fixed Slots)
                    ========================================================= */}
@@ -1057,9 +1059,9 @@ export default function SmartTacticalOverview({
                 </div>
 
                 {/* =========================================================
-                    SECTION 3 (3/6 = 50% width): Full-Window Price Line Chart
+                    SECTION 3 (3/6 on mobile, flex 1fr balanced rectangle on sm+): Full-Window Price Line Chart
                    ========================================================= */}
-                <div className="col-span-3 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 px-1.5 py-1 sm:px-2 sm:py-1.5 relative overflow-hidden">
+                <div className="col-span-3 sm:col-span-1 sm:min-h-[192px] sm:aspect-[12/5] flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 px-1.5 py-1 sm:px-2 sm:py-1.5 relative overflow-hidden">
                     <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-mono leading-none shrink-0 z-10">
                         <span className="text-cyan-300 font-bold">
                             {symbol} {spark.bid > 0 ? spark.bid.toFixed(digits) : ''}
