@@ -1029,6 +1029,14 @@ export default function SmartTacticalOverview({
                                                     />
                                                 )}
 
+                                                {/* Crisp TP target horizontal line across the exact TP slot (clamped at top slot if > vuSlots) */}
+                                                {isTpRow && metrics.tpTradeLevel !== null && (
+                                                    <div
+                                                        title={`จุด TP ที่ไม้ ${metrics.tpTradeLevel}`}
+                                                        className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1px] bg-emerald-400/75 shadow-[0_0_4px_rgba(16,185,129,0.6)] pointer-events-none z-10"
+                                                    />
+                                                )}
+
                                                 {/* Small Triangle Pointer + true TP bar number right at the TP row */}
                                                 {isTpRow && metrics.tpTradeLevel !== null && (
                                                     <div
