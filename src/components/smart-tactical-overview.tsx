@@ -58,7 +58,8 @@ interface SmartTacticalOverviewProps {
     lastPing?: string;
 }
 
-const FIXED_VU_SLOTS = 30;
+const MIN_VU_SLOTS = 30;
+const VU_SLOT_PITCH_PX = 5.4; // ~4.4px bar + ~1px gap per slot (30 slots at ~162px mobile height)
 
 export default function SmartTacticalOverview({
     port,
@@ -344,39 +345,58 @@ export default function SmartTacticalOverview({
     }, [chart, openBuy, openSell, initialLot, lotIncrement, roundHistory, isBuyFrozen, isSellFrozen, spacingPoints, liveCyclePnl, targetProfit]);
 
     // =========================================================================
-    // SECTION 1 & SECTION 2: Fixed 30-Slot VU Geometry
-    // Both Section 1 and Section 2 render strictly 30 fixed slots (FIXED_VU_SLOTS = 30)
-    // so all 4 VU columns have identical bar height, gap, and 30 visible slots.
+    // SECTION 1 & SECTION 2: Responsive-Density VU Geometry
+    // Dynamically scales slot count with container height (minimum 30 slots)
+    // so every bar tick keeps consistent thickness and vertical gap on desktop.
     // =========================================================================
+    const vuContainerRef = useRef<HTMLDivElement | null>(null);
+    const [vuSlots, setVuSlots] = useState<number>(MIN_VU_SLOTS);
+
+    useEffect(() => {
+        const el = vuContainerRef.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const updateSlots = () => {
+            const h = el.clientHeight;
+            if (h > 0) {
+                const next = Math.max(MIN_VU_SLOTS, Math.round(h / VU_SLOT_PITCH_PX));
+                setVuSlots((prev) => (prev === next ? prev : next));
+            }
+        };
+        updateSlots();
+        const ro = new ResizeObserver(updateSlots);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+
     const sec2Levels = useMemo(() => {
         const arr: number[] = [];
-        for (let lv = FIXED_VU_SLOTS; lv >= 1; lv--) {
+        for (let lv = vuSlots; lv >= 1; lv--) {
             arr.push(lv);
         }
         return arr;
-    }, []);
+    }, [vuSlots]);
 
-    // Section 1: 30 fixed rows centered around the Freeze zone (y = 1 .. safeCap)
+    // Section 1: vuSlots rows centered around the Freeze zone (y = 1 .. safeCap)
     // Buy slots run bottom-up (buyIdx = y >= 1); Sell slots run top-down (sellIdx = safeCap + 1 - y >= 1)
     const { sec1Rows, sec1TopY, sec1BotY, freezeCenterPct } = useMemo(() => {
-        const remaining = Math.max(0, FIXED_VU_SLOTS - safeCap);
+        const remaining = Math.max(0, vuSlots - safeCap);
         const topExtra = Math.floor(remaining / 2);
         const botExtra = remaining - topExtra;
-        const topY = safeCap + topExtra; // e.g. for cap=7 -> 7 + 11 = 18
-        const botY = 1 - botExtra; // e.g. for cap=7 -> 1 - 12 = -11 (18 - (-11) + 1 = 30 rows)
+        const topY = safeCap + topExtra; // e.g. for cap=7, 30 slots -> 7 + 11 = 18
+        const botY = 1 - botExtra; // e.g. for cap=7, 30 slots -> 1 - 12 = -11
         const rows: number[] = [];
         for (let y = topY; y >= botY; y--) {
             rows.push(y);
         }
         const fCenterY = (safeCap + 1) / 2;
-        const fCenterPct = ((topY - fCenterY + 0.5) / FIXED_VU_SLOTS) * 100;
+        const fCenterPct = ((topY - fCenterY + 0.5) / vuSlots) * 100;
         return {
             sec1Rows: rows,
             sec1TopY: topY,
             sec1BotY: botY,
             freezeCenterPct: fCenterPct,
         };
-    }, [safeCap]);
+    }, [safeCap, vuSlots]);
 
     // Smooth step-by-step VU bar animation (1 bar at a time instead of jumping abruptly)
     const [animOpenBuy, setAnimOpenBuy] = useState<number>(openBuy);
@@ -402,13 +422,13 @@ export default function SmartTacticalOverview({
         return () => clearTimeout(timer);
     }, [animOpenSell, openSell]);
 
-    // Clamped display slots for Section 2 (1..30)
+    // Clamped display slots for Section 2 (1..vuSlots)
     const clampedTpSlot =
-        metrics.tpTradeLevel !== null ? Math.min(FIXED_VU_SLOTS, Math.max(1, metrics.tpTradeLevel)) : null;
+        metrics.tpTradeLevel !== null ? Math.min(vuSlots, Math.max(1, metrics.tpTradeLevel)) : null;
     const clampedBeSlot =
-        metrics.beTradeLevel !== null ? Math.min(FIXED_VU_SLOTS, Math.max(1, metrics.beTradeLevel)) : null;
-    const sec2BuyLabelSlot = animOpenBuy <= 0 ? 1 : Math.min(FIXED_VU_SLOTS, animOpenBuy + 1);
-    const sec2SellLabelSlot = animOpenSell <= 0 ? 1 : Math.min(FIXED_VU_SLOTS, animOpenSell + 1);
+        metrics.beTradeLevel !== null ? Math.min(vuSlots, Math.max(1, metrics.beTradeLevel)) : null;
+    const sec2BuyLabelSlot = animOpenBuy <= 0 ? 1 : Math.min(vuSlots, animOpenBuy + 1);
+    const sec2SellLabelSlot = animOpenSell <= 0 ? 1 : Math.min(vuSlots, animOpenSell + 1);
 
     // =========================================================================
     // SYNCHRONIZED 1-SECOND LIVE TICK + 3-SECOND TIME-LAPSE CLOSE REPLAY (1-3m)
@@ -846,7 +866,7 @@ export default function SmartTacticalOverview({
                     SECTION 1 (1/6 width): Interlocked Freeze VU (30 Fixed Slots)
                    ========================================================= */}
                 <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-1.5 relative overflow-hidden">
-                    <div className="flex-1 flex flex-col justify-between gap-[1px] px-1 relative min-h-0">
+                    <div ref={vuContainerRef} className="flex-1 flex flex-col justify-between gap-[1px] px-1 relative min-h-0">
                         {sec1Rows.map((y) => {
                             const buyIdx = y; // 1..topY bottom-up
                             const sellIdx = safeCap + 1 - y; // 1..maxSell top-down
