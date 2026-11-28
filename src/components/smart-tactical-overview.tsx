@@ -863,15 +863,11 @@ export default function SmartTacticalOverview({
                 - Tablet/Desktop (sm+): Keep left Buy/Sell VU frames (Sec 1 & 2) fixed-width and expand only the chart (Sec 3) with a balanced rectangular aspect ratio */}
             <div className="grid grid-cols-6 sm:grid-cols-[64px_64px_minmax(0,1fr)_84px] md:grid-cols-[68px_68px_minmax(0,1fr)_96px] lg:grid-cols-[72px_72px_minmax(0,1fr)_104px] gap-1.5 sm:gap-2 items-stretch h-[176px] sm:h-auto">
                 {/* =========================================================
-                    SECTION 1 (1/6 width): Interlocked Freeze VU (30 Fixed Slots)
+                    SECTION 1 (1/6 width on mobile, fixed width on sm+): Interlocked Freeze VU
                    ========================================================= */}
                 <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-1.5 relative overflow-hidden">
                     <div ref={vuContainerRef} className="flex-1 flex flex-col justify-between gap-[1px] px-1 relative min-h-0">
-                        {sec1Rows.map((y) => {
-                            const buyIdx = y; // 1..topY bottom-up
-                            const sellIdx = safeCap + 1 - y; // 1..maxSell top-down
-                            const maxBuySlots = sec1TopY;
-                            const maxSellSlots = safeCap + 1 - sec1BotY;
+                        {(() => {
                             const vuBuyVal = closeReplay
                                 ? closeReplay.progress < 0.72
                                     ? closeReplay.openBuyCount
@@ -882,67 +878,101 @@ export default function SmartTacticalOverview({
                                     ? closeReplay.openSellCount
                                     : 0
                                 : animOpenSell;
+                            const maxBuySlots = sec1TopY;
+                            const maxSellSlots = safeCap + 1 - sec1BotY;
                             const clampedOpenBuy = Math.min(maxBuySlots, vuBuyVal);
                             const clampedOpenSell = Math.min(maxSellSlots, vuSellVal);
 
-                            const hasBuySlot = buyIdx >= 1;
-                            const hasSellSlot = sellIdx >= 1;
-                            const buyLit = hasBuySlot && clampedOpenBuy >= buyIdx;
-                            const sellLit = hasSellSlot && clampedOpenSell >= sellIdx;
-                            const isFreezeZone = y >= 1 && y <= safeCap;
-                            const isBuyLabelRow = y === 0;
-                            const isSellLabelRow = y === safeCap + 1;
-
                             return (
-                                <div key={`s1-${y}`} className="grid grid-cols-2 gap-1.5 items-center flex-1 min-h-[1.5px] relative">
-                                    {/* Left: Buy segment (30-slot grid) OR Buy count directly below bar #1 */}
-                                    <div className="relative h-full flex items-center justify-center">
-                                        {isBuyLabelRow ? (
-                                            <span className="absolute top-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-sky-400 leading-none tabular-nums">
-                                                {animOpenBuy}
-                                            </span>
-                                        ) : (
-                                            <div
-                                                className={`w-full h-full max-h-[5px] rounded-[1px] transition-all duration-150 ${
-                                                    !hasBuySlot
-                                                        ? 'bg-transparent'
-                                                        : buyLit
-                                                        ? buyIdx <= safeCap
-                                                            ? 'bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.45)]'
-                                                            : 'bg-emerald-300 shadow-[0_0_5px_#6ee7b7]'
-                                                        : isFreezeZone
-                                                        ? 'bg-sky-950/65'
-                                                        : 'bg-slate-800/55'
-                                                }`}
-                                            />
-                                        )}
-                                    </div>
+                                <>
+                                    {sec1Rows.map((y) => {
+                                        const buyIdx = y; // 1..topY bottom-up
+                                        const sellIdx = safeCap + 1 - y; // 1..maxSell top-down
+                                        const hasBuySlot = buyIdx >= 1;
+                                        const hasSellSlot = sellIdx >= 1;
+                                        const buyLit = hasBuySlot && clampedOpenBuy >= buyIdx;
+                                        const sellLit = hasSellSlot && clampedOpenSell >= sellIdx;
+                                        const isFreezeZone = y >= 1 && y <= safeCap;
+                                        const isBuyLabelRow = y === 0;
+                                        const isSellLabelRow = y === safeCap + 1;
 
-                                    {/* Right: Sell segment (30-slot grid) OR Sell count directly above bar #1 */}
-                                    <div className="relative h-full flex items-center justify-center">
-                                        {isSellLabelRow ? (
-                                            <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-orange-400 leading-none tabular-nums">
-                                                {animOpenSell}
-                                            </span>
-                                        ) : (
-                                            <div
-                                                className={`w-full h-full max-h-[5px] rounded-[1px] transition-all duration-150 ${
-                                                    !hasSellSlot
-                                                        ? 'bg-transparent'
-                                                        : sellLit
-                                                        ? sellIdx <= safeCap
-                                                            ? 'bg-orange-400 shadow-[0_0_4px_rgba(251,146,60,0.45)]'
-                                                            : 'bg-rose-400 shadow-[0_0_5px_#fb7185]'
-                                                        : isFreezeZone
-                                                        ? 'bg-orange-950/65'
-                                                        : 'bg-slate-800/55'
-                                                }`}
-                                            />
-                                        )}
-                                    </div>
-                                </div>
+                                        return (
+                                            <div key={`s1-${y}`} className="grid grid-cols-2 gap-1.5 items-center flex-1 min-h-[1.5px] relative">
+                                                {/* Left: Buy segment OR Buy count directly below bar #1 */}
+                                                <div className="relative h-full flex items-center justify-center">
+                                                    {isBuyLabelRow ? (
+                                                        <span className="absolute top-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-sky-400 leading-none tabular-nums">
+                                                            {animOpenBuy}
+                                                        </span>
+                                                    ) : (
+                                                        <div
+                                                            className={`w-full h-full max-h-[5px] rounded-[1px] transition-all duration-150 ${
+                                                                !hasBuySlot
+                                                                    ? 'bg-transparent'
+                                                                    : buyLit
+                                                                    ? 'bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.45)]'
+                                                                    : isFreezeZone
+                                                                    ? 'bg-sky-950/65'
+                                                                    : 'bg-slate-800/55'
+                                                            }`}
+                                                        />
+                                                    )}
+                                                </div>
+
+                                                {/* Right: Sell segment OR Sell count directly above bar #1 */}
+                                                <div className="relative h-full flex items-center justify-center">
+                                                    {isSellLabelRow ? (
+                                                        <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-orange-400 leading-none tabular-nums">
+                                                            {animOpenSell}
+                                                        </span>
+                                                    ) : (
+                                                        <div
+                                                            className={`w-full h-full max-h-[5px] rounded-[1px] transition-all duration-150 ${
+                                                                !hasSellSlot
+                                                                    ? 'bg-transparent'
+                                                                    : sellLit
+                                                                    ? 'bg-orange-400 shadow-[0_0_4px_rgba(251,146,60,0.45)]'
+                                                                    : isFreezeZone
+                                                                    ? 'bg-orange-950/65'
+                                                                    : 'bg-slate-800/55'
+                                                            }`}
+                                                        />
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+
+                                    {/* Rectangular Freeze Frame Overlay around Frozen Buy/Sell bars */}
+                                    {(isBuyFrozen || isSellFrozen) && (
+                                        <div className="pointer-events-none absolute inset-y-0 inset-x-1 grid grid-cols-2 gap-1.5 z-10">
+                                            <div className="relative h-full">
+                                                {isBuyFrozen && clampedOpenBuy > 0 && (
+                                                    <div
+                                                        style={{
+                                                            top: `${((sec1TopY - clampedOpenBuy) / vuSlots) * 100}%`,
+                                                            height: `${(clampedOpenBuy / vuSlots) * 100}%`,
+                                                        }}
+                                                        className="absolute -inset-x-[2px] rounded-[3px] border-[1.5px] border-rose-400/90 bg-rose-500/10 shadow-[0_0_8px_rgba(244,63,94,0.4)] transition-all duration-150"
+                                                    />
+                                                )}
+                                            </div>
+                                            <div className="relative h-full">
+                                                {isSellFrozen && clampedOpenSell > 0 && (
+                                                    <div
+                                                        style={{
+                                                            top: `${((sec1TopY - safeCap) / vuSlots) * 100}%`,
+                                                            height: `${(clampedOpenSell / vuSlots) * 100}%`,
+                                                        }}
+                                                        className="absolute -inset-x-[2px] rounded-[3px] border-[1.5px] border-rose-400/90 bg-rose-500/10 shadow-[0_0_8px_rgba(244,63,94,0.4)] transition-all duration-150"
+                                                    />
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+                                </>
                             );
-                        })}
+                        })()}
 
                         {/* Center Freeze Number inside Circle Overlay — centered on the 1..Cap Freeze zone */}
                         <div
@@ -957,14 +987,11 @@ export default function SmartTacticalOverview({
                 </div>
 
                 {/* =========================================================
-                    SECTION 2 (1/6 width): Parallel Bottom-Up VU (30 Fixed Slots)
-                    - Always 30 fixed slots (1..30 from bottom to top)
-                    - Lit from 1..openBuy and 1..openSell, empty slots above
-                    - If TP > 30, points at slot 30 and shows the true TP number
+                    SECTION 2 (1/6 width on mobile, fixed width on sm+): Parallel Bottom-Up VU
                    ========================================================= */}
                 <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-1.5 relative overflow-hidden">
                     <div className="flex-1 flex flex-col justify-between gap-[1px] px-1 relative min-h-0">
-                        {sec2Levels.map((lv) => {
+                        {(() => {
                             const vuBuyVal2 = closeReplay
                                 ? closeReplay.progress < 0.72
                                     ? closeReplay.openBuyCount
@@ -975,88 +1002,121 @@ export default function SmartTacticalOverview({
                                     ? closeReplay.openSellCount
                                     : 0
                                 : animOpenSell;
-                            const buyLit = vuBuyVal2 >= lv;
-                            const sellLit = vuSellVal2 >= lv;
-                            const isBuyTopLabel = lv === sec2BuyLabelSlot;
-                            const isSellTopLabel = lv === sec2SellLabelSlot;
-                            const isTpRow = clampedTpSlot === lv;
-                            const isBeRow = clampedBeSlot === lv;
+                            const clampedBuy2 = Math.min(vuSlots, vuBuyVal2);
+                            const clampedSell2 = Math.min(vuSlots, vuSellVal2);
 
                             return (
-                                <div key={`s2-${lv}`} className="relative grid grid-cols-2 gap-1.5 items-center flex-1 min-h-[1.5px]">
-                                    {/* Thin faint TP=0 (BE) horizontal line */}
-                                    {isBeRow && (
-                                        <div
-                                            title={`TP=0 ที่ไม้ ${metrics.beTradeLevel}`}
-                                            className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1px] bg-sky-200/50 pointer-events-none z-10"
-                                        />
-                                    )}
+                                <>
+                                    {sec2Levels.map((lv) => {
+                                        const buyLit = vuBuyVal2 >= lv;
+                                        const sellLit = vuSellVal2 >= lv;
+                                        const isBuyTopLabel = lv === sec2BuyLabelSlot;
+                                        const isSellTopLabel = lv === sec2SellLabelSlot;
+                                        const isTpRow = clampedTpSlot === lv;
+                                        const isBeRow = clampedBeSlot === lv;
 
-                                    {/* Small Triangle Pointer + true TP bar number right at the TP row (clamped at 30 if >30) */}
-                                    {isTpRow && metrics.tpTradeLevel !== null && (
-                                        <div
-                                            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 flex items-center gap-[1px] ${
-                                                metrics.activeSide === 'BUY' ? '-left-1' : '-right-1 flex-row-reverse'
-                                            }`}
-                                        >
-                                            <svg
-                                                viewBox="0 0 6 6"
-                                                className="w-1.5 h-1.5 text-emerald-400 drop-shadow-[0_0_3px_#10b981] shrink-0"
-                                            >
-                                                {metrics.activeSide === 'BUY' ? (
-                                                    <polygon points="0,0 6,3 0,6" fill="currentColor" />
-                                                ) : (
-                                                    <polygon points="6,0 0,3 6,6" fill="currentColor" />
+                                        return (
+                                            <div key={`s2-${lv}`} className="relative grid grid-cols-2 gap-1.5 items-center flex-1 min-h-[1.5px]">
+                                                {/* Thin faint TP=0 (BE) horizontal line */}
+                                                {isBeRow && (
+                                                    <div
+                                                        title={`TP=0 ที่ไม้ ${metrics.beTradeLevel}`}
+                                                        className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1px] bg-sky-200/50 pointer-events-none z-10"
+                                                    />
                                                 )}
-                                            </svg>
-                                            <span className="font-mono text-[8px] sm:text-[9px] font-extrabold text-emerald-300 leading-none bg-[#030710]/90 px-0.5 rounded">
-                                                {metrics.tpTradeLevel}
-                                            </span>
+
+                                                {/* Small Triangle Pointer + true TP bar number right at the TP row */}
+                                                {isTpRow && metrics.tpTradeLevel !== null && (
+                                                    <div
+                                                        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 flex items-center gap-[1px] ${
+                                                            metrics.activeSide === 'BUY' ? '-left-1' : '-right-1 flex-row-reverse'
+                                                        }`}
+                                                    >
+                                                        <svg
+                                                            viewBox="0 0 6 6"
+                                                            className="w-1.5 h-1.5 text-emerald-400 drop-shadow-[0_0_3px_#10b981] shrink-0"
+                                                        >
+                                                            {metrics.activeSide === 'BUY' ? (
+                                                                <polygon points="0,0 6,3 0,6" fill="currentColor" />
+                                                            ) : (
+                                                                <polygon points="6,0 0,3 6,6" fill="currentColor" />
+                                                            )}
+                                                        </svg>
+                                                        <span className="font-mono text-[8px] sm:text-[9px] font-extrabold text-emerald-300 leading-none bg-[#030710]/90 px-0.5 rounded">
+                                                            {metrics.tpTradeLevel}
+                                                        </span>
+                                                    </div>
+                                                )}
+
+                                                {/* Buy Segment or Buy Top Number */}
+                                                <div className="relative h-full flex items-center justify-center">
+                                                    {isBuyTopLabel && (
+                                                        <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-sky-400 leading-none tabular-nums bg-[#030710]/80 px-0.5 rounded">
+                                                            {animOpenBuy}
+                                                        </span>
+                                                    )}
+                                                    <div
+                                                        className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
+                                                            buyLit
+                                                                ? 'bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.45)]'
+                                                                : isTpRow && metrics.activeSide === 'BUY'
+                                                                ? 'bg-emerald-500/45'
+                                                                : 'bg-slate-800/55'
+                                                        }`}
+                                                    />
+                                                </div>
+
+                                                {/* Sell Segment or Sell Top Number */}
+                                                <div className="relative h-full flex items-center justify-center">
+                                                    {isSellTopLabel && (
+                                                        <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-orange-400 leading-none tabular-nums bg-[#030710]/80 px-0.5 rounded">
+                                                            {animOpenSell}
+                                                        </span>
+                                                    )}
+                                                    <div
+                                                        className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
+                                                            sellLit
+                                                                ? 'bg-orange-400 shadow-[0_0_4px_rgba(251,146,60,0.45)]'
+                                                                : isTpRow && metrics.activeSide === 'SELL'
+                                                                ? 'bg-emerald-500/45'
+                                                                : 'bg-slate-800/55'
+                                                        }`}
+                                                    />
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+
+                                    {/* Rectangular Freeze Frame Overlay around Frozen Buy/Sell bars */}
+                                    {(isBuyFrozen || isSellFrozen) && (
+                                        <div className="pointer-events-none absolute inset-y-0 inset-x-1 grid grid-cols-2 gap-1.5 z-10">
+                                            <div className="relative h-full">
+                                                {isBuyFrozen && clampedBuy2 > 0 && (
+                                                    <div
+                                                        style={{
+                                                            bottom: '0%',
+                                                            height: `${(clampedBuy2 / vuSlots) * 100}%`,
+                                                        }}
+                                                        className="absolute -inset-x-[2px] rounded-[3px] border-[1.5px] border-rose-400/90 bg-rose-500/10 shadow-[0_0_8px_rgba(244,63,94,0.4)] transition-all duration-150"
+                                                    />
+                                                )}
+                                            </div>
+                                            <div className="relative h-full">
+                                                {isSellFrozen && clampedSell2 > 0 && (
+                                                    <div
+                                                        style={{
+                                                            bottom: '0%',
+                                                            height: `${(clampedSell2 / vuSlots) * 100}%`,
+                                                        }}
+                                                        className="absolute -inset-x-[2px] rounded-[3px] border-[1.5px] border-rose-400/90 bg-rose-500/10 shadow-[0_0_8px_rgba(244,63,94,0.4)] transition-all duration-150"
+                                                    />
+                                                )}
+                                            </div>
                                         </div>
                                     )}
-
-                                    {/* Buy Segment (1..30) or Buy Top Number */}
-                                    <div className="relative h-full flex items-center justify-center">
-                                        {isBuyTopLabel && (
-                                            <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-sky-400 leading-none tabular-nums bg-[#030710]/80 px-0.5 rounded">
-                                                {animOpenBuy}
-                                            </span>
-                                        )}
-                                        <div
-                                            className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
-                                                buyLit
-                                                    ? isBuyFrozen
-                                                        ? 'bg-rose-500/80'
-                                                        : 'bg-sky-400'
-                                                    : isTpRow && metrics.activeSide === 'BUY'
-                                                    ? 'bg-emerald-500/45'
-                                                    : 'bg-slate-800/55'
-                                            }`}
-                                        />
-                                    </div>
-
-                                    {/* Sell Segment (1..30) or Sell Top Number */}
-                                    <div className="relative h-full flex items-center justify-center">
-                                        {isSellTopLabel && (
-                                            <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-orange-400 leading-none tabular-nums bg-[#030710]/80 px-0.5 rounded">
-                                                {animOpenSell}
-                                            </span>
-                                        )}
-                                        <div
-                                            className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
-                                                sellLit
-                                                    ? isSellFrozen
-                                                        ? 'bg-rose-500/80'
-                                                        : 'bg-orange-400'
-                                                    : isTpRow && metrics.activeSide === 'SELL'
-                                                    ? 'bg-emerald-500/45'
-                                                    : 'bg-slate-800/55'
-                                            }`}
-                                        />
-                                    </div>
-                                </div>
+                                </>
                             );
-                        })}
+                        })()}
 
                         {/* Circular Lock icon (no number) centered horizontally at bottom of frozen column */}
                         <div className="pointer-events-none absolute inset-x-1 bottom-0.5 grid grid-cols-2 gap-1.5 z-20">
