@@ -910,10 +910,12 @@ export default function SmartTacticalOverview({
                                                                 !hasBuySlot
                                                                     ? 'bg-transparent'
                                                                     : buyLit
-                                                                    ? 'bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.45)]'
+                                                                    ? buyIdx <= safeCap
+                                                                        ? 'bg-sky-500 shadow-[0_0_5px_rgba(14,165,233,0.6)]'
+                                                                        : 'bg-sky-300 shadow-[0_0_4px_rgba(125,211,252,0.45)]'
                                                                     : isFreezeZone
-                                                                    ? 'bg-sky-950/65'
-                                                                    : 'bg-slate-800/55'
+                                                                    ? 'bg-sky-800/80'
+                                                                    : 'bg-slate-800/45'
                                                             }`}
                                                         />
                                                     )}
@@ -931,10 +933,12 @@ export default function SmartTacticalOverview({
                                                                 !hasSellSlot
                                                                     ? 'bg-transparent'
                                                                     : sellLit
-                                                                    ? 'bg-orange-400 shadow-[0_0_4px_rgba(251,146,60,0.45)]'
+                                                                    ? sellIdx <= safeCap
+                                                                        ? 'bg-orange-500 shadow-[0_0_5px_rgba(249,115,22,0.6)]'
+                                                                        : 'bg-orange-300 shadow-[0_0_4px_rgba(253,186,116,0.45)]'
                                                                     : isFreezeZone
-                                                                    ? 'bg-orange-950/65'
-                                                                    : 'bg-slate-800/55'
+                                                                    ? 'bg-orange-800/80'
+                                                                    : 'bg-slate-800/45'
                                                             }`}
                                                         />
                                                     )}
@@ -1058,10 +1062,14 @@ export default function SmartTacticalOverview({
                                                     <div
                                                         className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
                                                             buyLit
-                                                                ? 'bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.45)]'
+                                                                ? lv <= safeCap
+                                                                    ? 'bg-sky-500 shadow-[0_0_5px_rgba(14,165,233,0.6)]'
+                                                                    : 'bg-sky-300 shadow-[0_0_4px_rgba(125,211,252,0.45)]'
                                                                 : isTpRow && metrics.activeSide === 'BUY'
                                                                 ? 'bg-emerald-500/45'
-                                                                : 'bg-slate-800/55'
+                                                                : lv <= safeCap
+                                                                ? 'bg-sky-800/80'
+                                                                : 'bg-slate-800/45'
                                                         }`}
                                                     />
                                                 </div>
@@ -1076,10 +1084,14 @@ export default function SmartTacticalOverview({
                                                     <div
                                                         className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
                                                             sellLit
-                                                                ? 'bg-orange-400 shadow-[0_0_4px_rgba(251,146,60,0.45)]'
+                                                                ? lv <= safeCap
+                                                                    ? 'bg-orange-500 shadow-[0_0_5px_rgba(249,115,22,0.6)]'
+                                                                    : 'bg-orange-300 shadow-[0_0_4px_rgba(253,186,116,0.45)]'
                                                                 : isTpRow && metrics.activeSide === 'SELL'
                                                                 ? 'bg-emerald-500/45'
-                                                                : 'bg-slate-800/55'
+                                                                : lv <= safeCap
+                                                                ? 'bg-orange-800/80'
+                                                                : 'bg-slate-800/45'
                                                         }`}
                                                     />
                                                 </div>
