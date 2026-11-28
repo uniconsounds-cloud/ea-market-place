@@ -60,6 +60,7 @@ interface SmartTacticalOverviewProps {
 
 const MIN_VU_SLOTS = 30;
 const VU_SLOT_PITCH_PX = 5.4; // ~4.4px bar + ~1px gap per slot (30 slots at ~162px mobile height)
+const LADDER_ZOOM_STEPS = [10, 25, 50, 100, 150, 200, 300, 500];
 
 export default function SmartTacticalOverview({
     port,
@@ -429,6 +430,21 @@ export default function SmartTacticalOverview({
         metrics.beTradeLevel !== null ? Math.min(vuSlots, Math.max(1, metrics.beTradeLevel)) : null;
     const sec2BuyLabelSlot = animOpenBuy <= 0 ? 1 : Math.min(vuSlots, animOpenBuy + 1);
     const sec2SellLabelSlot = animOpenSell <= 0 ? 1 : Math.min(vuSlots, animOpenSell + 1);
+
+    // Interactive Price-Distance & PnL Ladder on Section 3 Chart
+    const [ladderOpen, setLadderOpen] = useState(false);
+    const [ladderStepIdx, setLadderStepIdx] = useState(3); // default = 100 pts
+    const chartGestureRef = useRef<{
+        pointerId: number | null;
+        startX: number;
+        startY: number;
+        lastStepX: number;
+        didDrag: boolean;
+        scrollLocked: boolean;
+    }>({ pointerId: null, startX: 0, startY: 0, lastStepX: 0, didDrag: false, scrollLocked: false });
+
+    const ladderStepPts = LADDER_ZOOM_STEPS[ladderStepIdx] ?? 100;
+    const ladderHalfLevels = vuSlots >= 40 ? 3 : 2;
 
     // =========================================================================
     // SYNCHRONIZED 1-SECOND LIVE TICK + 3-SECOND TIME-LAPSE CLOSE REPLAY (1-3m)
@@ -1167,7 +1183,37 @@ export default function SmartTacticalOverview({
                             {symbol} {spark.bid > 0 ? spark.bid.toFixed(digits) : ''}
                         </span>
                         <div className="flex items-center gap-1.5">
-                            <span className="text-[8px] text-slate-500">{spark.closes.length}M</span>
+                            {ladderOpen ? (
+                                <div className="flex items-center gap-0.5 rounded bg-cyan-500/15 border border-cyan-400/45 px-1 py-0.5 text-[8px] sm:text-[9px] text-cyan-200">
+                                    <button
+                                        type="button"
+                                        onClick={() => setLadderStepIdx((i) => Math.min(LADDER_ZOOM_STEPS.length - 1, i + 1))}
+                                        title="ขยายระยะ (Zoom Out)"
+                                        className="px-1 font-bold hover:text-white"
+                                    >
+                                        −
+                                    </button>
+                                    <span className="font-bold tabular-nums px-0.5">{ladderStepPts}pt</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setLadderStepIdx((i) => Math.max(0, i - 1))}
+                                        title="ซูมเข้าดูละเอียด (Zoom In)"
+                                        className="px-1 font-bold hover:text-white"
+                                    >
+                                        +
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setLadderOpen(false)}
+                                        title="ปิดโหมดวัดระยะ"
+                                        className="pl-1 text-slate-400 hover:text-rose-300 font-bold"
+                                    >
+                                        ×
+                                    </button>
+                                </div>
+                            ) : (
+                                <span className="text-[8px] text-slate-500">{spark.closes.length}M</span>
+                            )}
                             {latestClosedRound && (
                                 <button
                                     type="button"
@@ -1191,8 +1237,56 @@ export default function SmartTacticalOverview({
                         </div>
                     </div>
 
-                    {/* Full-Height Stretched Price Line + Crisp HTML Overlay */}
-                    <div className="relative my-0.5 flex-1 min-h-0 w-full">
+                    {/* Full-Height Stretched Price Line + Crisp HTML Overlay (Tap = Ladder, Swipe Left/Right = Zoom, Vertical = Scroll) */}
+                    <div
+                        style={{ touchAction: 'pan-y' }}
+                        onPointerDown={(e) => {
+                            if (e.button !== 0 && e.pointerType === 'mouse') return;
+                            chartGestureRef.current = {
+                                pointerId: e.pointerId,
+                                startX: e.clientX,
+                                startY: e.clientY,
+                                lastStepX: e.clientX,
+                                didDrag: false,
+                                scrollLocked: false,
+                            };
+                        }}
+                        onPointerMove={(e) => {
+                            const g = chartGestureRef.current;
+                            if (g.pointerId !== e.pointerId || g.scrollLocked) return;
+                            const dx = e.clientX - g.startX;
+                            const dy = e.clientY - g.startY;
+                            if (!g.didDrag && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+                                g.scrollLocked = true;
+                                return;
+                            }
+                            if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+                                g.didDrag = true;
+                                if (!ladderOpen) setLadderOpen(true);
+                                const stepDx = e.clientX - g.lastStepX;
+                                if (stepDx >= 30) {
+                                    // Swipe/drag right -> Zoom In (smaller point interval)
+                                    setLadderStepIdx((i) => Math.max(0, i - 1));
+                                    g.lastStepX = e.clientX;
+                                } else if (stepDx <= -30) {
+                                    // Swipe/drag left -> Zoom Out (larger point interval)
+                                    setLadderStepIdx((i) => Math.min(LADDER_ZOOM_STEPS.length - 1, i + 1));
+                                    g.lastStepX = e.clientX;
+                                }
+                            }
+                        }}
+                        onPointerUp={(e) => {
+                            const g = chartGestureRef.current;
+                            if (g.pointerId === e.pointerId && !g.didDrag && !g.scrollLocked) {
+                                setLadderOpen((prev) => !prev);
+                            }
+                            chartGestureRef.current.pointerId = null;
+                        }}
+                        onPointerCancel={() => {
+                            chartGestureRef.current.pointerId = null;
+                        }}
+                        className="relative my-0.5 flex-1 min-h-0 w-full cursor-pointer select-none"
+                    >
                         {(() => {
                             const isReplaying = Boolean(closeReplay);
                             const activeCloses = closeReplay
@@ -1206,11 +1300,21 @@ export default function SmartTacticalOverview({
                                       return closeReplay.closes.slice(0, visibleCount);
                                   })()
                                 : spark.closes;
-                            const activeMinP = closeReplay ? closeReplay.minP : spark.minP;
-                            const activeMaxP = closeReplay ? closeReplay.maxP : spark.maxP;
                             const activeBid = closeReplay
                                 ? activeCloses[activeCloses.length - 1] || spark.bid
                                 : spark.bid;
+                            const isLadderActive = ladderOpen && !isReplaying && activeBid > 0;
+                            const ladderHalfSpan = (ladderHalfLevels + 0.45) * ladderStepPts * pointSize;
+                            const activeMinP = isLadderActive
+                                ? activeBid - ladderHalfSpan
+                                : closeReplay
+                                ? closeReplay.minP
+                                : spark.minP;
+                            const activeMaxP = isLadderActive
+                                ? activeBid + ladderHalfSpan
+                                : closeReplay
+                                ? closeReplay.maxP
+                                : spark.maxP;
                             const activeEstTp = closeReplay ? closeReplay.tpPrice : spark.estTp;
 
                             const span = Math.max(pointSize * 10, activeMaxP - activeMinP);
@@ -1361,7 +1465,69 @@ export default function SmartTacticalOverview({
                                     </svg>
 
                                     {/* Crisp Non-Stretched HTML Markers & Labels */}
-                                    <div className="pointer-events-none absolute inset-0">
+                                    {isLadderActive ? (
+                                        <div className="pointer-events-none absolute inset-0 bg-[#030710]/55 backdrop-blur-[0.5px] z-20">
+                                            {Array.from(
+                                                { length: ladderHalfLevels * 2 + 1 },
+                                                (_, idx) => ladderHalfLevels - idx
+                                            ).map((k) => {
+                                                const deltaPts = k * ladderStepPts;
+                                                const lvlPrice = activeBid + deltaPts * pointSize;
+                                                const yPct = pctOf(lvlPrice);
+                                                const netLot = metrics.buyLot - metrics.sellLot;
+                                                const projPnl =
+                                                    metrics.totalTrades > 0
+                                                        ? syncedCyclePnl + (netLot / 0.01) * deltaPts * 0.01
+                                                        : 0;
+                                                const pnlStr = `${projPnl >= 0 ? '+' : ''}${
+                                                    Math.abs(projPnl) >= 100
+                                                        ? projPnl.toFixed(0)
+                                                        : projPnl.toFixed(1)
+                                                }`;
+                                                const isCenter = k === 0;
+                                                return (
+                                                    <div
+                                                        key={`ladder-${k}`}
+                                                        style={{ top: `${yPct}%` }}
+                                                        className="absolute inset-x-0 -translate-y-1/2 flex items-center justify-between px-1 font-mono text-[8px] sm:text-[9.5px] leading-none"
+                                                    >
+                                                        {/* Horizontal Rule */}
+                                                        <div
+                                                            className={`absolute inset-x-0 top-1/2 -translate-y-1/2 border-t ${
+                                                                isCenter
+                                                                    ? 'border-cyan-400/80'
+                                                                    : 'border-dashed border-slate-500/45'
+                                                            }`}
+                                                        />
+                                                        {/* Left: Point Offset + Price */}
+                                                        <span
+                                                            className={`relative z-10 px-1 py-[1px] rounded tabular-nums ${
+                                                                isCenter
+                                                                    ? 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 font-extrabold'
+                                                                    : 'bg-[#030710]/90 text-slate-200 font-semibold'
+                                                            }`}
+                                                        >
+                                                            {isCenter
+                                                                ? `0 • ${lvlPrice.toFixed(digits)}`
+                                                                : `${deltaPts > 0 ? `+${deltaPts}` : deltaPts} • ${lvlPrice.toFixed(digits)}`}
+                                                        </span>
+                                                        {/* Right: Projected PnL */}
+                                                        <span
+                                                            className={`relative z-10 px-1 py-[1px] rounded font-extrabold tabular-nums bg-[#030710]/90 ${
+                                                                projPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                                                            }`}
+                                                        >
+                                                            {pnlStr}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                            <div className="absolute bottom-0.5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded bg-[#030710]/85 text-[7px] sm:text-[8px] font-mono text-slate-400 whitespace-nowrap">
+                                                ลากซ้าย/ขวา ย่อ-ขยายระยะ • แตะเพื่อปิด
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="pointer-events-none absolute inset-0">
                                         {/* TP Label (sitting on top of TP line, or just below if pinned at top edge) */}
                                         {tpPct !== null && (() => {
                                             const effTpVal = Math.round(spark.effTpMoney);
@@ -1562,7 +1728,8 @@ export default function SmartTacticalOverview({
                                                 } w-[6px] h-[6px] rounded-full bg-white border-[1.5px] border-cyan-400 shadow-[0_0_5px_#22d3ee]`}
                                             />
                                         )}
-                                    </div>
+                                        </div>
+                                    )}
                                 </>
                             );
                         })()}
