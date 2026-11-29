@@ -1985,45 +1985,140 @@ export default function SmartTacticalOverview({
                 })()}
 
                 {/* =========================================================
-                    SECTION 4 (1/8 width on mobile, fixed width on sm+): Centered Vertical PnL Bar + Overlay Peak + 5-Digit Bottom PnL
+                    SECTION 4 (1/8 width on mobile, fixed width on sm+): 4/5 PnL Bar + 1/5 Vertical Trend Flow Conduit
                    ========================================================= */}
                 <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[3px] sm:p-1">
-                    {/* Centered Vertical Bar with Peak Number Overlaid at Top */}
-                    <div className="my-0.5 flex-1 flex items-center justify-center min-h-0">
-                        <div className="relative h-full w-6 sm:w-8 rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
-                            {(() => {
-                                const curRatio = Math.min(100, Math.round((Math.abs(syncedCyclePnl) / pnlScaleMax) * 100));
-                                const peakRatio = Math.min(97, Math.max(4, Math.round((Math.abs(peakPnlRound) / pnlScaleMax) * 100)));
+                    {/* Upper Row: 4/5 Centered Vertical PnL Bar + 1/5 Dimensional Trend Flow Strip */}
+                    <div className="my-0.5 flex-1 flex items-stretch gap-[3px] min-h-0">
+                        {/* 4/5 Width: Centered Vertical PnL Bar with Peak Number Riding on Peak Line */}
+                        <div className="flex-[4] min-w-0 flex items-center justify-center">
+                            <div className="relative h-full w-5 sm:w-7 rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
+                                {(() => {
+                                    const curRatio = Math.min(100, Math.round((Math.abs(syncedCyclePnl) / pnlScaleMax) * 100));
+                                    const peakRatio = Math.min(97, Math.max(4, Math.round((Math.abs(peakPnlRound) / pnlScaleMax) * 100)));
 
-                                return (
-                                    <>
+                                    return (
+                                        <>
+                                            <div
+                                                style={{ height: `${curRatio}%` }}
+                                                className={`w-full transition-all duration-300 ${
+                                                    syncedCyclePnl >= 0
+                                                        ? 'bg-gradient-to-t from-emerald-600 to-cyan-300 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
+                                                        : 'bg-gradient-to-t from-rose-700 to-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.5)]'
+                                                }`}
+                                            />
+                                            <div
+                                                style={{ bottom: `${peakRatio}%` }}
+                                                title={`Peak ของรอบนี้: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
+                                                className="absolute inset-x-0 h-[2px] bg-amber-300 shadow-[0_0_4px_#fcd34d] z-10"
+                                            />
+                                            <div
+                                                style={{ bottom: `${Math.min(88, Math.max(8, peakRatio))}%` }}
+                                                title={`Peak สูงสุดของรอบปัจจุบัน: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
+                                                className="pointer-events-none absolute inset-x-0 translate-y-1/2 flex justify-center z-20"
+                                            >
+                                                <span className="font-mono text-[8px] sm:text-[9.5px] font-extrabold text-amber-200 leading-none tabular-nums tracking-tighter bg-[#030710]/85 border border-amber-400/50 px-0.5 py-[1px] rounded shadow-sm">
+                                                    {peakPnlRound >= 0 ? '+' : ''}
+                                                    {peakPnlRound.toFixed(0)}
+                                                </span>
+                                            </div>
+                                        </>
+                                    );
+                                })()}
+                            </div>
+                        </div>
+
+                        {/* 1/5 Width: Vertical Trend Flow Conduit (Direction + 5-Level Strength Speed/Density) */}
+                        {(() => {
+                            const tc = voteCouncil?.trend_council;
+                            const tDir = tc?.direction === 'BUY' || tc?.direction === 'SELL' ? tc.direction : 'NONE';
+                            const tStrength = Math.max(0, Math.min(5, tc?.yes_w ?? 0));
+                            const flowDurations = [2.6, 2.6, 2.0, 1.45, 1.05, 0.72];
+                            const flowDur = flowDurations[tStrength] ?? 2.0;
+                            const isBuyTrend = tDir === 'BUY' && tStrength > 0;
+                            const isSellTrend = tDir === 'SELL' && tStrength > 0;
+                            const activeCount = Math.max(0, tStrength);
+
+                            return (
+                                <div
+                                    title={
+                                        tDir !== 'NONE'
+                                            ? `สัญญาณเทรน: ${tDir} ความแรง ${tStrength}/5`
+                                            : 'สัญญาณเทรน: รอทิศทาง (0/5)'
+                                    }
+                                    className={`flex-1 min-w-[8px] max-w-[14px] relative rounded-full border overflow-hidden shadow-inner ${
+                                        isBuyTrend
+                                            ? 'border-emerald-500/45 bg-gradient-to-t from-emerald-950/90 via-emerald-900/35 to-cyan-950/80'
+                                            : isSellTrend
+                                            ? 'border-rose-500/45 bg-gradient-to-b from-rose-950/90 via-rose-900/35 to-orange-950/80'
+                                            : 'border-slate-800 bg-slate-950/90'
+                                    }`}
+                                >
+                                    {/* Ambient Dimensional Core Glow */}
+                                    {(isBuyTrend || isSellTrend) && (
                                         <div
-                                            style={{ height: `${curRatio}%` }}
-                                            className={`w-full transition-all duration-300 ${
-                                                syncedCyclePnl >= 0
-                                                    ? 'bg-gradient-to-t from-emerald-600 to-cyan-300 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
-                                                    : 'bg-gradient-to-t from-rose-700 to-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.5)]'
+                                            style={{ opacity: 0.16 + tStrength * 0.11 }}
+                                            className={`absolute inset-0 pointer-events-none ${
+                                                isBuyTrend
+                                                    ? 'bg-gradient-to-t from-emerald-500/40 via-cyan-400/20 to-emerald-400/40'
+                                                    : 'bg-gradient-to-b from-rose-500/40 via-orange-400/20 to-rose-400/40'
                                             }`}
                                         />
-                                        <div
-                                            style={{ bottom: `${peakRatio}%` }}
-                                            title={`Peak ของรอบนี้: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
-                                            className="absolute inset-x-0 h-[2px] bg-amber-300 shadow-[0_0_4px_#fcd34d] z-10"
-                                        />
-                                        <div
-                                            style={{ bottom: `${Math.min(88, Math.max(8, peakRatio))}%` }}
-                                            title={`Peak สูงสุดของรอบปัจจุบัน: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
-                                            className="pointer-events-none absolute inset-x-0 translate-y-1/2 flex justify-center z-20"
-                                        >
-                                            <span className="font-mono text-[8px] sm:text-[9.5px] font-extrabold text-amber-200 leading-none tabular-nums tracking-tighter bg-[#030710]/85 border border-amber-400/50 px-0.5 py-[1px] rounded shadow-sm">
-                                                {peakPnlRound >= 0 ? '+' : ''}
-                                                {peakPnlRound.toFixed(0)}
-                                            </span>
+                                    )}
+
+                                    {/* Flowing Directional Chevrons (count & speed scale with 1..5 strength) */}
+                                    {activeCount > 0 && (isBuyTrend || isSellTrend) ? (
+                                        Array.from({ length: activeCount }).map((_, idx) => {
+                                            const delaySec = -((idx * flowDur) / activeCount);
+                                            return (
+                                                <div
+                                                    key={`tflow-${idx}`}
+                                                    style={{
+                                                        animation: `${
+                                                            isBuyTrend ? 'sv-trend-flow-up' : 'sv-trend-flow-down'
+                                                        } ${flowDur}s linear ${delaySec.toFixed(2)}s infinite`,
+                                                    }}
+                                                    className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                                                >
+                                                    <svg
+                                                        viewBox="0 0 10 8"
+                                                        className={`w-2 h-2 sm:w-2.5 sm:h-2.5 ${
+                                                            isBuyTrend
+                                                                ? 'text-emerald-300 drop-shadow-[0_0_4px_rgba(52,211,153,0.9)]'
+                                                                : 'text-rose-300 drop-shadow-[0_0_4px_rgba(251,113,133,0.9)]'
+                                                        }`}
+                                                    >
+                                                        {isBuyTrend ? (
+                                                            <path
+                                                                d="M1.5 6.5 L5 2 L8.5 6.5"
+                                                                fill="none"
+                                                                stroke="currentColor"
+                                                                strokeWidth="2"
+                                                                strokeLinecap="round"
+                                                                strokeLinejoin="round"
+                                                            />
+                                                        ) : (
+                                                            <path
+                                                                d="M1.5 1.5 L5 6 L8.5 1.5"
+                                                                fill="none"
+                                                                stroke="currentColor"
+                                                                strokeWidth="2"
+                                                                strokeLinecap="round"
+                                                                strokeLinejoin="round"
+                                                            />
+                                                        )}
+                                                    </svg>
+                                                </div>
+                                            );
+                                        })
+                                    ) : (
+                                        <div className="absolute inset-0 flex items-center justify-center">
+                                            <span className="w-1 h-1 rounded-full bg-slate-600/80" />
                                         </div>
-                                    </>
-                                );
-                            })()}
-                        </div>
+                                    )}
+                                </div>
+                            );
+                        })()}
                     </div>
 
                     <div

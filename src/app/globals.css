@@ -340,3 +340,37 @@
 .animate-orb-disperse-mid {
   animation: orb-disperse-mid 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+@keyframes sv-trend-flow-up {
+  0% {
+    transform: translateY(48%);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-48%);
+    opacity: 0;
+  }
+}
+
+@keyframes sv-trend-flow-down {
+  0% {
+    transform: translateY(-48%);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(48%);
+    opacity: 0;
+  }
+}
