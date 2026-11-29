@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { CandlestickChart } from 'lucide-react';
+import { isGoldMarketOpen } from '@/lib/gold-market';
 
 export interface ChartOrderItem {
     t: 'B' | 'S' | 'BS' | 'SS';
@@ -74,14 +75,22 @@ export function SmartVortexChart({
     const digits = chart?.digits ?? 2;
     const rawBid = chart?.bid ?? 0;
 
+    const [marketOpen, setMarketOpen] = useState<boolean>(() => isGoldMarketOpen());
+    useEffect(() => {
+        const check = () => setMarketOpen(isGoldMarketOpen());
+        check();
+        const t = setInterval(check, 30000);
+        return () => clearInterval(t);
+    }, []);
+
     // Reset micro-tick offset whenever a real snapshot arrives from MT5
     useEffect(() => {
         setTickOffset(0);
     }, [rawBid, chart?.candles?.length]);
 
-    // Smooth client-side micro-tick animation between 15s server syncs when online
+    // Smooth client-side micro-tick animation between 15s server syncs when online & market is open
     useEffect(() => {
-        if (!isOnline || !rawBid || !chart?.candles?.length) {
+        if (!marketOpen || !isOnline || !rawBid || !chart?.candles?.length) {
             setTickOffset(0);
             return;
         }
@@ -97,7 +106,7 @@ export function SmartVortexChart({
             });
         }, 650);
         return () => clearInterval(timer);
-    }, [isOnline, rawBid, digits, chart?.candles?.length]);
+    }, [marketOpen, isOnline, rawBid, digits, chart?.candles?.length]);
 
     const liveBid = rawBid > 0 ? rawBid + tickOffset : 0;
 

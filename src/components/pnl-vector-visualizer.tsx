@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Radar, GitCommitHorizontal } from 'lucide-react';
 import type { SmartChartData } from './smart-vortex-chart';
+import { isGoldMarketOpen } from '@/lib/gold-market';
 
 interface PnlVectorVisualizerProps {
     currency: string;
@@ -27,15 +28,23 @@ export function PnlVectorVisualizer({
     mode = 'all',
 }: PnlVectorVisualizerProps) {
     const [bidOffset, setBidOffset] = useState(0);
+    const [marketOpen, setMarketOpen] = useState<boolean>(() => isGoldMarketOpen());
     const digits = chart?.digits ?? 2;
     const rawBid = chart?.bid ?? 0;
+
+    useEffect(() => {
+        const check = () => setMarketOpen(isGoldMarketOpen());
+        check();
+        const t = setInterval(check, 30000);
+        return () => clearInterval(t);
+    }, []);
 
     useEffect(() => {
         setBidOffset(0);
     }, [rawBid]);
 
     useEffect(() => {
-        if (!isOnline || !rawBid) {
+        if (!marketOpen || !isOnline || !rawBid) {
             setBidOffset(0);
             return;
         }
@@ -50,7 +59,7 @@ export function PnlVectorVisualizer({
             });
         }, 650);
         return () => clearInterval(timer);
-    }, [isOnline, rawBid, digits]);
+    }, [marketOpen, isOnline, rawBid, digits]);
 
     const liveBid = rawBid > 0 ? rawBid + bidOffset : 0;
 

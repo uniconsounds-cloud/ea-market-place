@@ -16,6 +16,7 @@ import {
     DialogFooter,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { getGoldSessionRemainingPct, isGoldMarketOpen } from '@/lib/gold-market';
 import { SmartVortexChart, SmartChartData } from '@/components/smart-vortex-chart';
 import { FreezeRiskRadarCard } from '@/components/smart-ea/FreezeRiskRadarCard';
 import RoundHistoryBar, { RoundHistoryTuple } from '@/components/round-history-bar';
@@ -615,8 +616,10 @@ function SmartEACockpitContent() {
         setPnlJitter(0);
     }, [eaState?.last_ping, eaState?.cycle_pnl]);
 
+    const isMarketOpenNow = isGoldMarketOpen(clockNow);
+
     useEffect(() => {
-        if (!isOnline || isWaitingFreshData || !eaState || eaState.open_pos <= 0) {
+        if (!isMarketOpenNow || !isOnline || isWaitingFreshData || !eaState || eaState.open_pos <= 0) {
             setPnlJitter(0);
             return;
         }
@@ -631,7 +634,7 @@ function SmartEACockpitContent() {
             });
         }, 650);
         return () => clearInterval(timer);
-    }, [isOnline, isWaitingFreshData, eaState?.open_pos, eaState?.last_ping]);
+    }, [isMarketOpenNow, isOnline, isWaitingFreshData, eaState?.open_pos, eaState?.last_ping]);
 
     const handleConnectPort = (e: React.FormEvent) => {
         e.preventDefault();
@@ -927,17 +930,8 @@ function SmartEACockpitContent() {
         setParamModalConfig(null);
     }, [paramModalConfig, paramModalValue]);
 
-    // 1-Day Trading Timeline (05:00 AM Bangkok -> 05:00 AM next day): shrinks from left to right
-    const bkkStr = clockNow.toLocaleTimeString('en-GB', {
-        timeZone: 'Asia/Bangkok',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-    });
-    const [bkkH, bkkM] = bkkStr.split(':').map((v) => parseInt(v, 10) || 0);
-    const minsSince0500 = ((bkkH * 60 + bkkM) - 300 + 1440) % 1440;
-    const marketElapsedPct = (minsSince0500 / 1440) * 100;
-    const remainingMarketPct = Math.max(0, 100 - marketElapsedPct);
+    // 23-Hour XAUUSD Trading Session Timeline (18:00 ET open -> 17:00 ET close): shrinks from left to right; 0% when market closed
+    const remainingMarketPct = getGoldSessionRemainingPct(clockNow);
 
     const secAngle = clockNow.getSeconds() * 6;
     const minAngle = clockNow.getMinutes() * 6 + clockNow.getSeconds() * 0.1;
@@ -1084,7 +1078,7 @@ function SmartEACockpitContent() {
                                     />
                                 </div>
                                 <div className="absolute inset-0 px-2 flex justify-between items-center pointer-events-none">
-                                    {Array.from({ length: 25 }).map((_, i) => (
+                                    {Array.from({ length: 24 }).map((_, i) => (
                                         <div key={`h_${i}`} className={`h-1.5 sm:h-2 w-[1px] ${i % 6 === 0 ? 'bg-white/40' : 'bg-white/10'}`} />
                                     ))}
                                 </div>

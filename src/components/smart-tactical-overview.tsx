@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Lock, RefreshCw, RotateCcw } from 'lucide-react';
 import type { SmartChartData } from '@/components/smart-vortex-chart';
 import type { RoundHistoryTuple } from '@/components/round-history-bar';
+import { isGoldMarketOpen } from '@/lib/gold-market';
 
 interface VoteCouncilVoterOverview {
     id: string;
@@ -492,14 +493,23 @@ export default function SmartTacticalOverview({
         { ts: number; bid: number; openBuy: number; openSell: number; cyclePnl: number }[]
     >([]);
 
+    // Check whether XAUUSD spot market is currently open (re-evaluated every 30s)
+    const [marketOpen, setMarketOpen] = useState<boolean>(() => isGoldMarketOpen());
+    useEffect(() => {
+        const check = () => setMarketOpen(isGoldMarketOpen());
+        check();
+        const t = setInterval(check, 30000);
+        return () => clearInterval(t);
+    }, []);
+
     // Reset live tick offset whenever a real MT5 snapshot arrives
     useEffect(() => {
         setTickOffset(0);
     }, [chart?.bid, chart?.candles?.length, lastPing]);
 
-    // Every ~900ms micro-tick for live market feel (synchronized between Line Chart & PnL Bar)
+    // Every ~900ms micro-tick for live market feel (paused automatically when gold market is closed)
     useEffect(() => {
-        if (!isOnline || isWaitingFreshData || closeReplay || !chart?.bid || chart.bid <= 0) {
+        if (!marketOpen || !isOnline || isWaitingFreshData || closeReplay || !chart?.bid || chart.bid <= 0) {
             setTickOffset(0);
             return;
         }
@@ -515,7 +525,7 @@ export default function SmartTacticalOverview({
             });
         }, 900);
         return () => clearInterval(timer);
-    }, [isOnline, isWaitingFreshData, closeReplay, chart?.bid, pointSize, digits]);
+    }, [marketOpen, isOnline, isWaitingFreshData, closeReplay, chart?.bid, pointSize, digits]);
 
     const latestClosedRound = useMemo(() => {
         if (!Array.isArray(roundHistory) || roundHistory.length === 0) return null;
@@ -1210,6 +1220,14 @@ export default function SmartTacticalOverview({
                             {symbol} {spark.bid > 0 ? spark.bid.toFixed(digits) : ''}
                         </span>
                         <div className="flex items-center gap-1.5">
+                            {!marketOpen && (
+                                <span
+                                    title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดจำลองการขยับราคาชั่วคราว"
+                                    className="rounded bg-amber-500/10 border border-amber-500/30 px-1 py-0.2 text-[8px] text-amber-300/90 font-bold"
+                                >
+                                    ตลาดปิด
+                                </span>
+                            )}
                             <span className="text-[8px] text-slate-500">{spark.closes.length}M</span>
                             {latestClosedRound && (
                                 <button
