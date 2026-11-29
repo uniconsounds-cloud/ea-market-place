@@ -1985,10 +1985,10 @@ export default function SmartTacticalOverview({
                 })()}
 
                 {/* =========================================================
-                    SECTION 4 (1/8 width on mobile, fixed width on sm+): 1:7 Left Trend Conduit + Right Full PnL Bar with Floating Peak
+                    SECTION 4 (1/8 width on mobile, fixed width on sm+): 1:3 Left Trend Conduit + Right Full PnL Bar with Floating Peak
                    ========================================================= */}
                 <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[1.5px] sm:p-[2px]">
-                    {/* Upper Row: 1/8 Left Trend Flow Conduit + 7/8 Right PnL Bar */}
+                    {/* Upper Row: 1/4 Left Trend Flow Conduit + 3/4 Right PnL Bar */}
                     <div className="my-0 flex-1 flex items-stretch gap-[1.5px] min-h-0">
                         {/* Left (1 part): Vertical Trend Flow Conduit */}
                         {(() => {
@@ -2008,7 +2008,7 @@ export default function SmartTacticalOverview({
                                             ? `สัญญาณเทรน: ${tDir} ความแรง ${tStrength}/5`
                                             : 'สัญญาณเทรน: รอทิศทาง (0/5)'
                                     }
-                                    className={`flex-1 min-w-[6px] max-w-[10px] relative rounded-full border overflow-hidden shadow-inner ${
+                                    className={`flex-1 min-w-[8px] max-w-[16px] sm:max-w-[24px] relative rounded-full border overflow-hidden shadow-inner ${
                                         isBuyTrend
                                             ? 'border-emerald-500/45 bg-gradient-to-t from-emerald-950/90 via-emerald-900/35 to-cyan-950/80'
                                             : isSellTrend
@@ -2080,13 +2080,13 @@ export default function SmartTacticalOverview({
                             );
                         })()}
 
-                        {/* Right (7 parts): Full-Width Vertical PnL Bar + Unclipped Floating Peak Number */}
+                        {/* Right (3 parts): Full-Width Vertical PnL Bar + Unclipped Floating Peak Number */}
                         {(() => {
                             const curRatio = Math.min(100, Math.round((Math.abs(syncedCyclePnl) / pnlScaleMax) * 100));
                             const peakRatio = Math.min(97, Math.max(4, Math.round((Math.abs(peakPnlRound) / pnlScaleMax) * 100)));
 
                             return (
-                                <div className="flex-[7] min-w-0 relative h-full flex items-center justify-center">
+                                <div className="flex-[3] min-w-0 relative h-full flex items-center justify-center">
                                     <div className="relative h-full w-full rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
                                         <div
                                             style={{ height: `${curRatio}%` }}
