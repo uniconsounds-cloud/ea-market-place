@@ -1985,16 +1985,12 @@ export default function SmartTacticalOverview({
                 })()}
 
                 {/* =========================================================
-                    SECTION 4 (1/8 width on mobile, fixed width on sm+): Vertical PnL Bar + Bottom PnL Number + Per-Round Peak Tick
+                    SECTION 4 (1/8 width on mobile, fixed width on sm+): Centered Vertical PnL Bar + Overlay Peak + 5-Digit Bottom PnL
                    ========================================================= */}
                 <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[3px] sm:p-1">
-                    <div className="text-center">
-                        <div className="text-[8px] sm:text-[9px] font-mono font-bold text-slate-400 uppercase leading-none">PnL</div>
-                    </div>
-
-                    {/* Vertical Bar + Per-Round Peak Tick */}
-                    <div className="my-0.5 flex-1 flex items-center justify-center gap-1 min-h-0">
-                        <div className="relative h-full w-3.5 sm:w-4 rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
+                    {/* Centered Vertical Bar with Peak Number Overlaid at Top */}
+                    <div className="my-0.5 flex-1 flex items-center justify-center min-h-0">
+                        <div className="relative h-full w-6 sm:w-8 rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
                             {(() => {
                                 const curRatio = Math.min(100, Math.round((Math.abs(syncedCyclePnl) / pnlScaleMax) * 100));
                                 const peakRatio = Math.min(97, Math.max(4, Math.round((Math.abs(peakPnlRound) / pnlScaleMax) * 100)));
@@ -2014,26 +2010,23 @@ export default function SmartTacticalOverview({
                                             title={`Peak ของรอบนี้: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
                                             className="absolute inset-x-0 h-[2px] bg-amber-300 shadow-[0_0_4px_#fcd34d] z-10"
                                         />
+                                        <div
+                                            title={`Peak สูงสุดของรอบปัจจุบัน: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
+                                            className="pointer-events-none absolute top-0.5 inset-x-0 flex justify-center z-20"
+                                        >
+                                            <span className="font-mono text-[8px] sm:text-[9.5px] font-extrabold text-amber-200 leading-none tabular-nums tracking-tighter bg-[#030710]/75 px-0.5 py-[1px] rounded">
+                                                {peakPnlRound >= 0 ? '+' : ''}
+                                                {peakPnlRound.toFixed(0)}
+                                            </span>
+                                        </div>
                                     </>
                                 );
                             })()}
                         </div>
-
-                        <div className="flex flex-col justify-start h-full font-mono text-[7.5px] sm:text-[8.5px] text-left leading-none py-0.5">
-                            <div>
-                                <div className="text-amber-300/90 font-bold" title="Peak สูงสุดของรอบปัจจุบัน">
-                                    Peak
-                                </div>
-                                <div className="text-amber-200 tabular-nums mt-0.5">
-                                    {peakPnlRound >= 0 ? '+' : ''}
-                                    {peakPnlRound.toFixed(0)}
-                                </div>
-                            </div>
-                        </div>
                     </div>
 
                     <div
-                        className={`text-center font-mono text-sm sm:text-lg font-extrabold leading-tight tabular-nums truncate ${
+                        className={`w-full text-center font-mono text-[10px] sm:text-sm md:text-base font-extrabold leading-tight tabular-nums tracking-tighter whitespace-nowrap ${
                             syncedCyclePnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
                         }`}
                     >
