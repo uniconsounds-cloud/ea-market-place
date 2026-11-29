@@ -431,17 +431,29 @@ export default function SmartTacticalOverview({
     const sec2BuyLabelSlot = animOpenBuy <= 0 ? 1 : Math.min(vuSlots, animOpenBuy + 1);
     const sec2SellLabelSlot = animOpenSell <= 0 ? 1 : Math.min(vuSlots, animOpenSell + 1);
 
-    // Interactive Continuous-Zoom Price-Distance & PnL Ladder on Section 3 Chart
+    // Interactive Continuous-Zoom & Pan Price-Distance & PnL Ladder on Section 3 Chart
     const [ladderOpen, setLadderOpen] = useState(false);
     const [ladderHalfPts, setLadderHalfPts] = useState<number>(260);
+    const [ladderPanPts, setLadderPanPts] = useState<number>(0);
     const chartGestureRef = useRef<{
         pointerId: number | null;
         startX: number;
         startY: number;
         startHalfPts: number;
+        startPanPts: number;
         didDrag: boolean;
         scrollLocked: boolean;
-    }>({ pointerId: null, startX: 0, startY: 0, startHalfPts: 260, didDrag: false, scrollLocked: false });
+        axis: 'none' | 'x' | 'y';
+    }>({
+        pointerId: null,
+        startX: 0,
+        startY: 0,
+        startHalfPts: 260,
+        startPanPts: 0,
+        didDrag: false,
+        scrollLocked: false,
+        axis: 'none',
+    });
 
     const defaultLadderHalfPts = Math.round(Math.max(176, vuSlots * VU_SLOT_PITCH_PX + 28) * 1.55);
     const ladderCanvasPx = Math.max(160, vuSlots * VU_SLOT_PITCH_PX + (ladderOpen ? 28 : 0));
@@ -1223,19 +1235,28 @@ export default function SmartTacticalOverview({
                     </div>
                     )}
 
-                    {/* Full-Height Stretched Price Line + Crisp HTML Overlay (Tap = Full-Frame Ladder, Swipe Left/Right = Continuous Zoom, Vertical = Scroll) */}
+                    {/* Full-Height Stretched Price Line + Crisp HTML Overlay (Tap = Full-Frame Ladder, Swipe L/R = Zoom, Drag U/D = Pan) */}
                     <div
-                        style={{ touchAction: 'pan-y' }}
+                        style={{ touchAction: isFullLadderMode ? 'none' : 'pan-y' }}
                         onPointerDown={(e) => {
                             if (e.button !== 0 && e.pointerType === 'mouse') return;
+                            if (isFullLadderMode) {
+                                try {
+                                    e.currentTarget.setPointerCapture(e.pointerId);
+                                } catch {
+                                    // ignore
+                                }
+                            }
                             const baseHalf = ladderOpen ? ladderHalfPts : defaultLadderHalfPts;
                             chartGestureRef.current = {
                                 pointerId: e.pointerId,
                                 startX: e.clientX,
                                 startY: e.clientY,
                                 startHalfPts: baseHalf,
+                                startPanPts: ladderOpen ? ladderPanPts : 0,
                                 didDrag: false,
                                 scrollLocked: false,
+                                axis: 'none',
                             };
                         }}
                         onPointerMove={(e) => {
@@ -1243,16 +1264,38 @@ export default function SmartTacticalOverview({
                             if (g.pointerId !== e.pointerId || g.scrollLocked) return;
                             const dx = e.clientX - g.startX;
                             const dy = e.clientY - g.startY;
-                            if (!g.didDrag && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
-                                g.scrollLocked = true;
+
+                            if (!ladderOpen) {
+                                if (!g.didDrag && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+                                    g.scrollLocked = true;
+                                    return;
+                                }
+                                if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+                                    g.didDrag = true;
+                                    g.axis = 'x';
+                                    setLadderPanPts(0);
+                                    setLadderOpen(true);
+                                    const nextHalf = Math.max(20, Math.min(2800, g.startHalfPts * Math.exp(-dx * 0.0085)));
+                                    setLadderHalfPts(nextHalf);
+                                }
                                 return;
                             }
-                            if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+
+                            if (g.axis === 'none') {
+                                if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
                                 g.didDrag = true;
-                                if (!ladderOpen) setLadderOpen(true);
-                                // Continuous smooth exponential zoom: drag right = zoom in (expand spacing), drag left = zoom out (compress)
+                                g.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+                            }
+
+                            if (g.axis === 'x') {
+                                // Horizontal drag -> Continuous exponential zoom
                                 const nextHalf = Math.max(20, Math.min(2800, g.startHalfPts * Math.exp(-dx * 0.0085)));
                                 setLadderHalfPts(nextHalf);
+                            } else if (g.axis === 'y') {
+                                // Vertical drag -> 1:1 Pan up/down to inspect higher/lower point levels
+                                const ptsPerPx = (2 * ladderHalfPts) / Math.max(120, ladderCanvasPx);
+                                const nextPan = Math.max(-5000, Math.min(5000, g.startPanPts + dy * ptsPerPx));
+                                setLadderPanPts(nextPan);
                             }
                         }}
                         onPointerUp={(e) => {
@@ -1260,9 +1303,11 @@ export default function SmartTacticalOverview({
                             if (g.pointerId === e.pointerId && !g.didDrag && !g.scrollLocked) {
                                 if (!ladderOpen) {
                                     setLadderHalfPts(defaultLadderHalfPts);
+                                    setLadderPanPts(0);
                                     setLadderOpen(true);
                                 } else {
                                     setLadderOpen(false);
+                                    setLadderPanPts(0);
                                 }
                             }
                             chartGestureRef.current.pointerId = null;
@@ -1290,13 +1335,14 @@ export default function SmartTacticalOverview({
                                 : spark.bid;
                             const isLadderActive = isFullLadderMode;
                             const ladderHalfSpan = ladderHalfPts * pointSize;
+                            const ladderCenterPrice = activeBid + ladderPanPts * pointSize;
                             const activeMinP = isLadderActive
-                                ? activeBid - ladderHalfSpan
+                                ? ladderCenterPrice - ladderHalfSpan
                                 : closeReplay
                                 ? closeReplay.minP
                                 : spark.minP;
                             const activeMaxP = isLadderActive
-                                ? activeBid + ladderHalfSpan
+                                ? ladderCenterPrice + ladderHalfSpan
                                 : closeReplay
                                 ? closeReplay.maxP
                                 : spark.maxP;
@@ -1453,9 +1499,10 @@ export default function SmartTacticalOverview({
                                     {isLadderActive ? (
                                         <div className="pointer-events-none absolute inset-0 bg-[#030710]/60 backdrop-blur-[0.5px] z-20 overflow-hidden">
                                             {(() => {
-                                                const maxK = Math.floor((ladderHalfPts * 0.94) / ladderMajorStep);
+                                                const kMin = Math.ceil((ladderPanPts - ladderHalfPts * 0.96) / ladderMajorStep);
+                                                const kMax = Math.floor((ladderPanPts + ladderHalfPts * 0.96) / ladderMajorStep);
                                                 const majorLevels: number[] = [];
-                                                for (let k = maxK; k >= -maxK; k--) {
+                                                for (let k = kMax; k >= kMin; k--) {
                                                     majorLevels.push(k);
                                                 }
                                                 const subStep = ladderMajorStep / 2;
@@ -1464,8 +1511,9 @@ export default function SmartTacticalOverview({
                                                 const subOpacity = Math.min(0.42, Math.max(0.08, (subPx - 10) / 30));
                                                 const subLevels: number[] = [];
                                                 if (showSub) {
-                                                    const maxSubK = Math.floor((ladderHalfPts * 0.94) / subStep);
-                                                    for (let sk = maxSubK; sk >= -maxSubK; sk--) {
+                                                    const skMin = Math.ceil((ladderPanPts - ladderHalfPts * 0.96) / subStep);
+                                                    const skMax = Math.floor((ladderPanPts + ladderHalfPts * 0.96) / subStep);
+                                                    for (let sk = skMax; sk >= skMin; sk--) {
                                                         if (sk % 2 !== 0) subLevels.push(sk);
                                                     }
                                                 }
@@ -1542,7 +1590,7 @@ export default function SmartTacticalOverview({
                                                 );
                                             })()}
                                             <div className="absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded bg-[#030710]/85 border border-slate-700/60 text-[7px] sm:text-[8px] font-mono text-slate-300 whitespace-nowrap">
-                                                เส้นละ {ladderMajorStep} จุด • ลากซ้าย/ขวา ย่อ-ขยาย • แตะเพื่อปิด
+                                                เส้นละ {ladderMajorStep} จุด • ลากซ้าย/ขวา ย่อ-ขยาย • ขึ้น/ลง เลื่อนดูระยะ
                                             </div>
                                         </div>
                                     ) : (
