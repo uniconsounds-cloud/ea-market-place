@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Radar, GitCommitHorizontal } from 'lucide-react';
+import { Radar, GitCommitHorizontal, ChevronDown } from 'lucide-react';
 import type { SmartChartData } from './smart-vortex-chart';
 import { isGoldMarketOpen } from '@/lib/gold-market';
 
@@ -28,6 +28,7 @@ export function PnlVectorVisualizer({
     mode = 'all',
 }: PnlVectorVisualizerProps) {
     const [bidOffset, setBidOffset] = useState(0);
+    const [modelAExpanded, setModelAExpanded] = useState(false);
     const [marketOpen, setMarketOpen] = useState<boolean>(() => isGoldMarketOpen());
     const digits = chart?.digits ?? 2;
     const rawBid = chart?.bid ?? 0;
@@ -279,18 +280,31 @@ export function PnlVectorVisualizer({
     const netLot = buyLot - sellLot;
 
     const renderModelA = () => (
-        <div className="relative w-full max-w-lg mx-auto overflow-hidden rounded-xl border border-cyan-500/25 bg-[#070b16]/95 p-2.5 sm:p-3 shadow-[0_0_24px_rgba(6,182,212,0.06)]">
+        <div className="relative w-full max-w-lg mx-auto overflow-hidden rounded-xl border border-cyan-500/25 bg-[#070b16]/95 shadow-[0_0_24px_rgba(6,182,212,0.06)]">
             {isScanning && <div className="sv-scan-beam" aria-hidden="true" />}
-            <div className="flex items-center justify-between mb-2">
-                    <span className="flex items-center gap-1.5 text-[11px] font-mono font-bold tracking-widest text-cyan-300 uppercase">
-                        <GitCommitHorizontal className="w-4 h-4 text-cyan-400" />
-                        MODEL A // UNIFIED PNL STACK
-                    </span>
+            <button
+                type="button"
+                onClick={() => setModelAExpanded((prev) => !prev)}
+                className="w-full flex items-center justify-between p-2.5 sm:p-3 cursor-pointer hover:bg-white/[0.02] transition-colors text-left"
+            >
+                <span className="flex items-center gap-1.5 text-[11px] font-mono font-bold tracking-widest text-cyan-300 uppercase">
+                    <GitCommitHorizontal className="w-4 h-4 text-cyan-400" />
+                    MODEL A // UNIFIED PNL STACK
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
                     <Badge className="bg-slate-900 text-slate-300 border-slate-700 font-mono text-[10px]">
                         {buyOrders.length}B / {sellOrders.length}S
                     </Badge>
+                    <ChevronDown
+                        className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                            modelAExpanded ? 'rotate-180 text-cyan-300' : ''
+                        }`}
+                    />
                 </div>
+            </button>
 
+            {modelAExpanded && (
+                <div className="px-2.5 pb-2.5 sm:px-3 sm:pb-3 pt-1 border-t border-cyan-500/15">
                 <svg viewBox={`0 0 ${W} ${H_MODEL_A}`} className="w-full h-auto font-mono select-none">
                     {/* Center Zero Axis */}
                     <line x1={CX} y1={16} x2={CX} y2={H_MODEL_A - 8} stroke="#334155" strokeWidth="1.2" strokeDasharray="3 3" />
@@ -474,6 +488,8 @@ export function PnlVectorVisualizer({
                         {oppositeSign ? 'CENTER NET = DIFF SPAN' : 'CENTER NET = COMBINED SPAN'}
                     </text>
                 </svg>
+                </div>
+            )}
         </div>
     );
 

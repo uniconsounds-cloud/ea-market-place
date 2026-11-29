@@ -18,7 +18,6 @@ import {
 import { cn } from '@/lib/utils';
 import { getGoldSessionRemainingPct, isGoldMarketOpen } from '@/lib/gold-market';
 import { SmartVortexChart, SmartChartData } from '@/components/smart-vortex-chart';
-import { FreezeRiskRadarCard } from '@/components/smart-ea/FreezeRiskRadarCard';
 import RoundHistoryBar, { RoundHistoryTuple } from '@/components/round-history-bar';
 import FreezeExitPlanner from '@/components/freeze-exit-planner';
 import SmartTacticalOverview from '@/components/smart-tactical-overview';
@@ -2601,29 +2600,6 @@ function SmartEACockpitContent() {
                             isOnline={isOnline && !isWaitingFreshData}
                             isScanning={isWaitingFreshData}
                             chart={eaState?.chart}
-                        />
-
-                        {/* Modular Freeze DD Risk Radar (easy to move/remove) */}
-                        <FreezeRiskRadarCard
-                            symbol={eaState?.symbol || 'XAUUSD'}
-                            currency={cur}
-                            balance={balanceVal}
-                            cyclePnl={liveCyclePnl}
-                            openBuy={eaState?.open_buy ?? 0}
-                            openSell={eaState?.open_sell ?? 0}
-                            frozenSide={eaState?.frozen_side}
-                            armedLockTrigger={eaState?.active_config?.armed_lock_trigger ?? (parseInt(armedLockTrigger, 10) || 7)}
-                            lockOppositeAt={eaState?.active_config?.lock_opposite_at ?? (parseInt(lockOppositeAt, 10) || 10)}
-                            targetProfit={activeTp}
-                            freezeStopLoss={eaState?.active_config?.freeze_stop_loss ?? (parseFloat(freezeStopLoss) || 0)}
-                            hedgeDDPercent={eaState?.active_config?.hedge_dd_percent ?? (parseFloat(hedgeDDPercent) || 20)}
-                            enableAutoHedge={eaState?.active_config?.enable_auto_hedge ?? enableAutoHedge}
-                            initialLot={eaState?.active_config?.initial_lot ?? (parseFloat(initialLot) || 0.01)}
-                            lotIncrement={eaState?.active_config?.lot_increment ?? (parseFloat(lotIncrement) || 0.01)}
-                            stepLotRepeat={eaState?.active_config?.step_lot_repeat ?? (parseInt(stepLotRepeat, 10) || 2)}
-                            chart={eaState?.chart}
-                            isOnline={isOnline && !isWaitingFreshData}
-                            isScanning={isWaitingFreshData}
                         />
 
                         {/* Cycle History Bar moved to the very bottom */}
