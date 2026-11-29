@@ -1985,50 +1985,12 @@ export default function SmartTacticalOverview({
                 })()}
 
                 {/* =========================================================
-                    SECTION 4 (1/8 width on mobile, fixed width on sm+): 4/5 PnL Bar + 1/5 Vertical Trend Flow Conduit
+                    SECTION 4 (1/8 width on mobile, fixed width on sm+): 1:7 Left Trend Conduit + Right Full PnL Bar with Floating Peak
                    ========================================================= */}
-                <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[3px] sm:p-1">
-                    {/* Upper Row: 4/5 Centered Vertical PnL Bar + 1/5 Dimensional Trend Flow Strip */}
-                    <div className="my-0.5 flex-1 flex items-stretch gap-[3px] min-h-0">
-                        {/* 4/5 Width: Centered Vertical PnL Bar with Peak Number Riding on Peak Line */}
-                        <div className="flex-[4] min-w-0 flex items-center justify-center">
-                            <div className="relative h-full w-5 sm:w-7 rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
-                                {(() => {
-                                    const curRatio = Math.min(100, Math.round((Math.abs(syncedCyclePnl) / pnlScaleMax) * 100));
-                                    const peakRatio = Math.min(97, Math.max(4, Math.round((Math.abs(peakPnlRound) / pnlScaleMax) * 100)));
-
-                                    return (
-                                        <>
-                                            <div
-                                                style={{ height: `${curRatio}%` }}
-                                                className={`w-full transition-all duration-300 ${
-                                                    syncedCyclePnl >= 0
-                                                        ? 'bg-gradient-to-t from-emerald-600 to-cyan-300 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
-                                                        : 'bg-gradient-to-t from-rose-700 to-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.5)]'
-                                                }`}
-                                            />
-                                            <div
-                                                style={{ bottom: `${peakRatio}%` }}
-                                                title={`Peak ของรอบนี้: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
-                                                className="absolute inset-x-0 h-[2px] bg-amber-300 shadow-[0_0_4px_#fcd34d] z-10"
-                                            />
-                                            <div
-                                                style={{ bottom: `${Math.min(88, Math.max(8, peakRatio))}%` }}
-                                                title={`Peak สูงสุดของรอบปัจจุบัน: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
-                                                className="pointer-events-none absolute inset-x-0 translate-y-1/2 flex justify-center z-20"
-                                            >
-                                                <span className="font-mono text-[8px] sm:text-[9.5px] font-extrabold text-amber-200 leading-none tabular-nums tracking-tighter bg-[#030710]/85 border border-amber-400/50 px-0.5 py-[1px] rounded shadow-sm">
-                                                    {peakPnlRound >= 0 ? '+' : ''}
-                                                    {peakPnlRound.toFixed(0)}
-                                                </span>
-                                            </div>
-                                        </>
-                                    );
-                                })()}
-                            </div>
-                        </div>
-
-                        {/* 1/5 Width: Vertical Trend Flow Conduit (Direction + 5-Level Strength Speed/Density) */}
+                <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[1.5px] sm:p-[2px]">
+                    {/* Upper Row: 1/8 Left Trend Flow Conduit + 7/8 Right PnL Bar */}
+                    <div className="my-0 flex-1 flex items-stretch gap-[1.5px] min-h-0">
+                        {/* Left (1 part): Vertical Trend Flow Conduit */}
                         {(() => {
                             const tc = voteCouncil?.trend_council;
                             const tDir = tc?.direction === 'BUY' || tc?.direction === 'SELL' ? tc.direction : 'NONE';
@@ -2046,7 +2008,7 @@ export default function SmartTacticalOverview({
                                             ? `สัญญาณเทรน: ${tDir} ความแรง ${tStrength}/5`
                                             : 'สัญญาณเทรน: รอทิศทาง (0/5)'
                                     }
-                                    className={`flex-1 min-w-[8px] max-w-[14px] relative rounded-full border overflow-hidden shadow-inner ${
+                                    className={`flex-1 min-w-[6px] max-w-[10px] relative rounded-full border overflow-hidden shadow-inner ${
                                         isBuyTrend
                                             ? 'border-emerald-500/45 bg-gradient-to-t from-emerald-950/90 via-emerald-900/35 to-cyan-950/80'
                                             : isSellTrend
@@ -2054,7 +2016,6 @@ export default function SmartTacticalOverview({
                                             : 'border-slate-800 bg-slate-950/90'
                                     }`}
                                 >
-                                    {/* Ambient Dimensional Core Glow */}
                                     {(isBuyTrend || isSellTrend) && (
                                         <div
                                             style={{ opacity: 0.16 + tStrength * 0.11 }}
@@ -2066,7 +2027,6 @@ export default function SmartTacticalOverview({
                                         />
                                     )}
 
-                                    {/* Flowing Directional Chevrons (count & speed scale with 1..5 strength) */}
                                     {activeCount > 0 && (isBuyTrend || isSellTrend) ? (
                                         Array.from({ length: activeCount }).map((_, idx) => {
                                             const delaySec = -((idx * flowDur) / activeCount);
@@ -2082,7 +2042,7 @@ export default function SmartTacticalOverview({
                                                 >
                                                     <svg
                                                         viewBox="0 0 10 8"
-                                                        className={`w-2 h-2 sm:w-2.5 sm:h-2.5 ${
+                                                        className={`w-1.5 h-1.5 sm:w-2 sm:h-2 ${
                                                             isBuyTrend
                                                                 ? 'text-emerald-300 drop-shadow-[0_0_4px_rgba(52,211,153,0.9)]'
                                                                 : 'text-rose-300 drop-shadow-[0_0_4px_rgba(251,113,133,0.9)]'
@@ -2116,6 +2076,43 @@ export default function SmartTacticalOverview({
                                             <span className="w-1 h-1 rounded-full bg-slate-600/80" />
                                         </div>
                                     )}
+                                </div>
+                            );
+                        })()}
+
+                        {/* Right (7 parts): Full-Width Vertical PnL Bar + Unclipped Floating Peak Number */}
+                        {(() => {
+                            const curRatio = Math.min(100, Math.round((Math.abs(syncedCyclePnl) / pnlScaleMax) * 100));
+                            const peakRatio = Math.min(97, Math.max(4, Math.round((Math.abs(peakPnlRound) / pnlScaleMax) * 100)));
+
+                            return (
+                                <div className="flex-[7] min-w-0 relative h-full flex items-center justify-center">
+                                    <div className="relative h-full w-full rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
+                                        <div
+                                            style={{ height: `${curRatio}%` }}
+                                            className={`w-full transition-all duration-300 ${
+                                                syncedCyclePnl >= 0
+                                                    ? 'bg-gradient-to-t from-emerald-600 to-cyan-300 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
+                                                    : 'bg-gradient-to-t from-rose-700 to-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.5)]'
+                                            }`}
+                                        />
+                                        <div
+                                            style={{ bottom: `${peakRatio}%` }}
+                                            title={`Peak ของรอบนี้: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
+                                            className="absolute inset-x-0 h-[2px] bg-amber-300 shadow-[0_0_4px_#fcd34d] z-10"
+                                        />
+                                    </div>
+                                    {/* Floating Peak Number (outside overflow-hidden so edges never clip) */}
+                                    <div
+                                        style={{ bottom: `${Math.min(88, Math.max(8, peakRatio))}%` }}
+                                        title={`Peak สูงสุดของรอบปัจจุบัน: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
+                                        className="pointer-events-none absolute inset-x-0 translate-y-1/2 flex justify-center z-20"
+                                    >
+                                        <span className="font-mono text-[8px] sm:text-[9.5px] font-extrabold text-amber-200 leading-none tabular-nums tracking-tighter bg-[#030710]/90 border border-amber-400/55 px-1 py-[1px] rounded shadow-md whitespace-nowrap">
+                                            {peakPnlRound >= 0 ? '+' : ''}
+                                            {peakPnlRound.toFixed(0)}
+                                        </span>
+                                    </div>
                                 </div>
                             );
                         })()}
