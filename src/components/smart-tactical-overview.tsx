@@ -882,7 +882,7 @@ export default function SmartTacticalOverview({
 
     return (
         <div
-            className={`rounded-xl border border-cyan-500/30 bg-[#050b14]/95 p-2 sm:p-3 shadow-[0_0_28px_rgba(6,182,212,0.1)] backdrop-blur-md space-y-2 transition-all duration-500 ${
+            className={`rounded-xl border border-cyan-500/30 bg-[#050b14]/95 p-1 sm:p-1.5 shadow-[0_0_28px_rgba(6,182,212,0.1)] backdrop-blur-md space-y-1 sm:space-y-1.5 transition-all duration-500 ${
                 isWaitingFreshData ? 'opacity-70 grayscale animate-pulse' : ''
             }`}
         >
@@ -904,14 +904,14 @@ export default function SmartTacticalOverview({
             )}
 
             {/* Upper 4-Section Visual Deck:
-                - Mobile (<sm): 6-col grid -> Sec 1 (1), Sec 2 (1), Sec 3 (3 = 50%), Sec 4 (1)
+                - Mobile (<sm): 8-col grid -> Sec 1 (1), Sec 2 (1), Sec 3 (5), Sec 4 (1) => 1:1:5:1
                 - Tablet/Desktop (sm+): Keep left Buy/Sell VU frames (Sec 1 & 2) fixed-width and expand only the chart (Sec 3) with a balanced rectangular aspect ratio */}
-            <div className="grid grid-cols-6 sm:grid-cols-[64px_64px_minmax(0,1fr)_84px] md:grid-cols-[68px_68px_minmax(0,1fr)_96px] lg:grid-cols-[72px_72px_minmax(0,1fr)_104px] gap-1.5 sm:gap-2 items-stretch h-[176px] sm:h-auto">
+            <div className="grid grid-cols-8 sm:grid-cols-[62px_62px_minmax(0,1fr)_82px] md:grid-cols-[66px_66px_minmax(0,1fr)_92px] lg:grid-cols-[70px_70px_minmax(0,1fr)_100px] gap-[3px] sm:gap-1 items-stretch h-[176px] sm:h-auto">
                 {/* =========================================================
-                    SECTION 1 (1/6 width on mobile, fixed width on sm+): Interlocked Freeze VU
+                    SECTION 1 (1/8 width on mobile, fixed width on sm+): Interlocked Freeze VU
                    ========================================================= */}
-                <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-1.5 relative overflow-hidden">
-                    <div ref={vuContainerRef} className="flex-1 flex flex-col justify-between gap-[1px] px-1 relative min-h-0">
+                <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[3px] relative overflow-hidden">
+                    <div ref={vuContainerRef} className="flex-1 flex flex-col justify-between gap-[1px] px-[2px] relative min-h-0">
                         {(() => {
                             const vuBuyVal = closeReplay
                                 ? closeReplay.progress < 0.72
@@ -942,7 +942,7 @@ export default function SmartTacticalOverview({
                                         const isSellLabelRow = y === safeCap + 1;
 
                                         return (
-                                            <div key={`s1-${y}`} className="grid grid-cols-2 gap-1.5 items-center flex-1 min-h-[1.5px] relative">
+                                            <div key={`s1-${y}`} className="grid grid-cols-2 gap-[3px] items-center flex-1 min-h-[1.5px] relative">
                                                 {/* Left: Buy segment OR Buy count directly below bar #1 */}
                                                 <div className="relative h-full flex items-center justify-center">
                                                     {isBuyLabelRow ? (
@@ -994,7 +994,7 @@ export default function SmartTacticalOverview({
 
                                     {/* Rectangular Freeze Frame Overlay around Frozen Buy/Sell bars */}
                                     {(isBuyFrozen || isSellFrozen) && (
-                                        <div className="pointer-events-none absolute inset-y-0 inset-x-1 grid grid-cols-2 gap-1.5 z-10">
+                                        <div className="pointer-events-none absolute inset-y-0 inset-x-[2px] grid grid-cols-2 gap-[3px] z-10">
                                             <div className="relative h-full">
                                                 {isBuyFrozen && clampedOpenBuy > 0 && (
                                                     <div
@@ -1036,10 +1036,10 @@ export default function SmartTacticalOverview({
                 </div>
 
                 {/* =========================================================
-                    SECTION 2 (1/6 width on mobile, fixed width on sm+): Parallel Bottom-Up VU
+                    SECTION 2 (1/8 width on mobile, fixed width on sm+): Parallel Bottom-Up VU
                    ========================================================= */}
-                <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-1.5 relative overflow-hidden">
-                    <div className="flex-1 flex flex-col justify-between gap-[1px] px-1 relative min-h-0">
+                <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[3px] relative overflow-hidden">
+                    <div className="flex-1 flex flex-col justify-between gap-[1px] px-[2px] relative min-h-0">
                         {(() => {
                             const vuBuyVal2 = closeReplay
                                 ? closeReplay.progress < 0.72
@@ -1065,7 +1065,7 @@ export default function SmartTacticalOverview({
                                         const isBeRow = clampedBeSlot === lv;
 
                                         return (
-                                            <div key={`s2-${lv}`} className="relative grid grid-cols-2 gap-1.5 items-center flex-1 min-h-[1.5px]">
+                                            <div key={`s2-${lv}`} className="relative grid grid-cols-2 gap-[3px] items-center flex-1 min-h-[1.5px]">
                                                 {/* Thin faint TP=0 (BE) horizontal line */}
                                                 {isBeRow && (
                                                     <div
@@ -1154,7 +1154,7 @@ export default function SmartTacticalOverview({
 
                                     {/* Rectangular Freeze Frame Overlay around Frozen Buy/Sell bars */}
                                     {(isBuyFrozen || isSellFrozen) && (
-                                        <div className="pointer-events-none absolute inset-y-0 inset-x-1 grid grid-cols-2 gap-1.5 z-10">
+                                        <div className="pointer-events-none absolute inset-y-0 inset-x-[2px] grid grid-cols-2 gap-[3px] z-10">
                                             <div className="relative h-full">
                                                 {isBuyFrozen && clampedBuy2 > 0 && (
                                                     <div
@@ -1204,14 +1204,14 @@ export default function SmartTacticalOverview({
                 </div>
 
                 {/* =========================================================
-                    SECTION 3 (3/6 on mobile, flex 1fr balanced rectangle on sm+): Full-Window Price Line Chart
+                    SECTION 3 (5/8 on mobile, flex 1fr balanced rectangle on sm+): Full-Window Price Line Chart
                    ========================================================= */}
                 {(() => {
                     const isFullLadderMode = ladderOpen && !closeReplay && spark.bid > 0;
                     return (
                 <div
-                    className={`col-span-3 sm:col-span-1 sm:min-h-[192px] sm:aspect-[12/5] flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 ${
-                        isFullLadderMode ? 'p-0' : 'px-1.5 py-1 sm:px-2 sm:py-1.5'
+                    className={`col-span-5 sm:col-span-1 sm:min-h-[192px] sm:aspect-[12/5] flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 ${
+                        isFullLadderMode ? 'p-0' : 'px-1 py-0.5 sm:px-1.5 sm:py-1'
                     } relative overflow-hidden`}
                 >
                     {!isFullLadderMode && (
@@ -1220,14 +1220,6 @@ export default function SmartTacticalOverview({
                             {symbol} {spark.bid > 0 ? spark.bid.toFixed(digits) : ''}
                         </span>
                         <div className="flex items-center gap-1.5">
-                            {!marketOpen && (
-                                <span
-                                    title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดจำลองการขยับราคาชั่วคราว"
-                                    className="rounded bg-amber-500/10 border border-amber-500/30 px-1 py-0.2 text-[8px] text-amber-300/90 font-bold"
-                                >
-                                    ตลาดปิด
-                                </span>
-                            )}
                             <span className="text-[8px] text-slate-500">{spark.closes.length}M</span>
                             {latestClosedRound && (
                                 <button
@@ -1993,9 +1985,9 @@ export default function SmartTacticalOverview({
                 })()}
 
                 {/* =========================================================
-                    SECTION 4 (1/6 width): Vertical PnL Bar + Bottom PnL Number + Per-Round Peak Tick
+                    SECTION 4 (1/8 width on mobile, fixed width on sm+): Vertical PnL Bar + Bottom PnL Number + Per-Round Peak Tick
                    ========================================================= */}
-                <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-1 sm:p-1.5">
+                <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[3px] sm:p-1">
                     <div className="text-center">
                         <div className="text-[8px] sm:text-[9px] font-mono font-bold text-slate-400 uppercase leading-none">PnL</div>
                     </div>

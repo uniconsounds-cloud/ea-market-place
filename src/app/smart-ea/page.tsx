@@ -1115,9 +1115,18 @@ function SmartEACockpitContent() {
                                         <span className="text-[10px] text-slate-400">(เวอร์ชันล่าสุด)</span>
                                     </div>
                                 )}
-                                <span className="text-[10px] text-slate-500">
-                                    SYNC {(eaState as any)?.sync_interval_sec || 15}s
-                                </span>
+                                {isMarketOpenNow ? (
+                                    <span className="text-[10px] text-slate-500">
+                                        SYNC {(eaState as any)?.sync_interval_sec || 15}s
+                                    </span>
+                                ) : (
+                                    <span
+                                        title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"
+                                        className="rounded bg-amber-500/15 border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300"
+                                    >
+                                        ตลาดปิด
+                                    </span>
+                                )}
                             </div>
 
                             {/* Row 2: 3 Full-Width Status Signals (LINK, CFG, MODE) with clear descriptions */}
