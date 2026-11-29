@@ -1026,7 +1026,9 @@ export default function FreezeExitPlanner({
     if (inline) {
         return (
             <div className="border-t border-cyan-500/20 bg-[#060b16]/95 p-3 sm:p-4 text-slate-100 animate-in fade-in-50 duration-200">
-                {plannerBody}
+                <div className="w-full max-w-lg mx-auto">
+                    {plannerBody}
+                </div>
             </div>
         );
     }

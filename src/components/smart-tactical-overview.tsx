@@ -956,11 +956,11 @@ export default function SmartTacticalOverview({
                                                                     ? 'bg-transparent'
                                                                     : buyLit
                                                                     ? buyIdx <= safeCap
-                                                                        ? 'bg-sky-500 shadow-[0_0_5px_rgba(14,165,233,0.6)]'
-                                                                        : 'bg-sky-300 shadow-[0_0_4px_rgba(125,211,252,0.45)]'
+                                                                        ? 'bg-sky-600 shadow-[0_0_5px_rgba(2,132,199,0.7)]'
+                                                                        : 'bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.45)]'
                                                                     : isFreezeZone
-                                                                    ? 'bg-sky-800/80'
-                                                                    : 'bg-slate-800/45'
+                                                                    ? 'bg-sky-900/85'
+                                                                    : 'bg-slate-800/40'
                                                             }`}
                                                         />
                                                     )}
@@ -979,11 +979,11 @@ export default function SmartTacticalOverview({
                                                                     ? 'bg-transparent'
                                                                     : sellLit
                                                                     ? sellIdx <= safeCap
-                                                                        ? 'bg-orange-500 shadow-[0_0_5px_rgba(249,115,22,0.6)]'
-                                                                        : 'bg-orange-300 shadow-[0_0_4px_rgba(253,186,116,0.45)]'
+                                                                        ? 'bg-orange-600 shadow-[0_0_5px_rgba(234,88,12,0.7)]'
+                                                                        : 'bg-orange-400 shadow-[0_0_4px_rgba(251,146,60,0.45)]'
                                                                     : isFreezeZone
-                                                                    ? 'bg-orange-800/80'
-                                                                    : 'bg-slate-800/45'
+                                                                    ? 'bg-orange-900/85'
+                                                                    : 'bg-slate-800/40'
                                                             }`}
                                                         />
                                                     )}
@@ -1116,13 +1116,13 @@ export default function SmartTacticalOverview({
                                                         className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
                                                             buyLit
                                                                 ? lv <= safeCap
-                                                                    ? 'bg-sky-500 shadow-[0_0_5px_rgba(14,165,233,0.6)]'
-                                                                    : 'bg-sky-300 shadow-[0_0_4px_rgba(125,211,252,0.45)]'
+                                                                    ? 'bg-sky-600 shadow-[0_0_5px_rgba(2,132,199,0.7)]'
+                                                                    : 'bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.45)]'
                                                                 : isTpRow && metrics.activeSide === 'BUY'
                                                                 ? 'bg-emerald-500/45'
                                                                 : lv <= safeCap
-                                                                ? 'bg-sky-800/80'
-                                                                : 'bg-slate-800/45'
+                                                                ? 'bg-sky-900/85'
+                                                                : 'bg-slate-800/40'
                                                         }`}
                                                     />
                                                 </div>
@@ -1138,13 +1138,13 @@ export default function SmartTacticalOverview({
                                                         className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
                                                             sellLit
                                                                 ? lv <= safeCap
-                                                                    ? 'bg-orange-500 shadow-[0_0_5px_rgba(249,115,22,0.6)]'
-                                                                    : 'bg-orange-300 shadow-[0_0_4px_rgba(253,186,116,0.45)]'
+                                                                    ? 'bg-orange-600 shadow-[0_0_5px_rgba(234,88,12,0.7)]'
+                                                                    : 'bg-orange-400 shadow-[0_0_4px_rgba(251,146,60,0.45)]'
                                                                 : isTpRow && metrics.activeSide === 'SELL'
                                                                 ? 'bg-emerald-500/45'
                                                                 : lv <= safeCap
-                                                                ? 'bg-orange-800/80'
-                                                                : 'bg-slate-800/45'
+                                                                ? 'bg-orange-900/85'
+                                                                : 'bg-slate-800/40'
                                                         }`}
                                                     />
                                                 </div>
@@ -1610,6 +1610,130 @@ export default function SmartTacticalOverview({
                                             <div className="absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded bg-[#030710]/85 border border-slate-700/60 text-[7px] sm:text-[8px] font-mono text-slate-300 whitespace-nowrap">
                                                 เส้นละ {ladderMajorStep} จุด • ลากซ้าย/ขวา ย่อ-ขยาย • ขึ้น/ลง เลื่อนดูระยะ
                                             </div>
+
+                                            {/* Active Strategy Lines inside Ladder: TP, SL, Rescue (waiting & entered), Hedge */}
+                                            {(() => {
+                                                const strategyLines: {
+                                                    key: string;
+                                                    label: string;
+                                                    price: number;
+                                                    lineCls: string;
+                                                    pillCls: string;
+                                                }[] = [];
+
+                                                if (activeEstTp > 0) {
+                                                    const tpAmt = Math.round(spark.effTpMoney);
+                                                    strategyLines.push({
+                                                        key: 'strat-tp',
+                                                        label: `TP ${tpAmt >= 0 ? `+${tpAmt}` : tpAmt}`,
+                                                        price: activeEstTp,
+                                                        lineCls: 'border-emerald-400/90',
+                                                        pillCls: 'border-emerald-400/75 bg-emerald-500/25 text-emerald-200',
+                                                    });
+                                                }
+                                                if (freezeStopLoss < 0 && spark.estSl > 0) {
+                                                    strategyLines.push({
+                                                        key: 'strat-sl',
+                                                        label: `SL ${freezeStopLoss}`,
+                                                        price: spark.estSl,
+                                                        lineCls: 'border-amber-400/90',
+                                                        pillCls: 'border-amber-400/75 bg-amber-500/25 text-amber-200',
+                                                    });
+                                                }
+                                                if (isBuyFrozen || isSellFrozen) {
+                                                    const rcWaitPx =
+                                                        voteCouncil?.trigger_px && voteCouncil.trigger_px > 0
+                                                            ? voteCouncil.trigger_px
+                                                            : voteCouncil?.mirror_px && voteCouncil.mirror_px > 0
+                                                            ? voteCouncil.mirror_px
+                                                            : chart?.freeze_price && chart.freeze_price > 0
+                                                            ? chart.freeze_price
+                                                            : 0;
+                                                    if (
+                                                        rcWaitPx > 0 &&
+                                                        (spark.rcEntryPx <= 0 || Math.abs(rcWaitPx - spark.rcEntryPx) > pointSize * 2)
+                                                    ) {
+                                                        strategyLines.push({
+                                                            key: 'strat-rc-wait',
+                                                            label: 'RC รอ',
+                                                            price: rcWaitPx,
+                                                            lineCls: 'border-rose-400/90',
+                                                            pillCls: 'border-rose-400/75 bg-rose-500/25 text-rose-200',
+                                                        });
+                                                    }
+                                                    if (spark.rcEntryPx > 0) {
+                                                        strategyLines.push({
+                                                            key: 'strat-rc-entry',
+                                                            label: 'RC เข้าแล้ว',
+                                                            price: spark.rcEntryPx,
+                                                            lineCls: 'border-cyan-300/90',
+                                                            pillCls: 'border-cyan-300/80 bg-cyan-500/25 text-cyan-100',
+                                                        });
+                                                    }
+                                                }
+                                                const hedgePx = Number((chart as any)?.est_hedge_price || 0);
+                                                if (hedgePx > 0) {
+                                                    strategyLines.push({
+                                                        key: 'strat-hedge',
+                                                        label: 'Hedge',
+                                                        price: hedgePx,
+                                                        lineCls: 'border-fuchsia-400/90',
+                                                        pillCls: 'border-fuchsia-400/75 bg-fuchsia-500/25 text-fuchsia-200',
+                                                    });
+                                                }
+
+                                                const inView = strategyLines.filter((l) => l.price >= activeMinP && l.price <= activeMaxP);
+                                                const aboveView = strategyLines.filter((l) => l.price > activeMaxP);
+                                                const belowView = strategyLines.filter((l) => l.price < activeMinP);
+
+                                                return (
+                                                    <>
+                                                        {inView.map((l) => {
+                                                            const yPct = pctOf(l.price);
+                                                            return (
+                                                                <div
+                                                                    key={l.key}
+                                                                    style={{ top: `${yPct}%` }}
+                                                                    className="absolute inset-x-0 -translate-y-1/2 z-30 flex items-center justify-center"
+                                                                >
+                                                                    <div className={`absolute inset-x-0 top-1/2 -translate-y-1/2 border-t-[1.5px] border-dashed ${l.lineCls}`} />
+                                                                    <span
+                                                                        className={`relative z-10 px-1.5 py-[1px] rounded border font-mono text-[8px] sm:text-[9px] font-extrabold leading-none tabular-nums shadow-sm ${l.pillCls}`}
+                                                                    >
+                                                                        {l.label} • {l.price.toFixed(digits)}
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                        })}
+
+                                                        {aboveView.length > 0 && (
+                                                            <div className="absolute top-1 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-1 max-w-[92%]">
+                                                                {aboveView.map((l) => (
+                                                                    <span
+                                                                        key={`${l.key}-up`}
+                                                                        className={`px-1 py-[1px] rounded border font-mono text-[7.5px] sm:text-[8.5px] font-bold leading-none tabular-nums ${l.pillCls}`}
+                                                                    >
+                                                                        ↑ {l.label} {l.price.toFixed(digits)}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        )}
+
+                                                        {belowView.length > 0 && (
+                                                            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-1 max-w-[92%]">
+                                                                {belowView.map((l) => (
+                                                                    <span
+                                                                        key={`${l.key}-dn`}
+                                                                        className={`px-1 py-[1px] rounded border font-mono text-[7.5px] sm:text-[8.5px] font-bold leading-none tabular-nums ${l.pillCls}`}
+                                                                    >
+                                                                        ↓ {l.label} {l.price.toFixed(digits)}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </>
+                                                );
+                                            })()}
                                         </div>
                                     ) : (
                                         <div className="pointer-events-none absolute inset-0">
