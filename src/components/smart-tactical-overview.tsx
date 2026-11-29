@@ -2011,10 +2011,11 @@ export default function SmartTacticalOverview({
                                             className="absolute inset-x-0 h-[2px] bg-amber-300 shadow-[0_0_4px_#fcd34d] z-10"
                                         />
                                         <div
+                                            style={{ bottom: `${Math.min(88, Math.max(8, peakRatio))}%` }}
                                             title={`Peak สูงสุดของรอบปัจจุบัน: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
-                                            className="pointer-events-none absolute top-0.5 inset-x-0 flex justify-center z-20"
+                                            className="pointer-events-none absolute inset-x-0 translate-y-1/2 flex justify-center z-20"
                                         >
-                                            <span className="font-mono text-[8px] sm:text-[9.5px] font-extrabold text-amber-200 leading-none tabular-nums tracking-tighter bg-[#030710]/75 px-0.5 py-[1px] rounded">
+                                            <span className="font-mono text-[8px] sm:text-[9.5px] font-extrabold text-amber-200 leading-none tabular-nums tracking-tighter bg-[#030710]/85 border border-amber-400/50 px-0.5 py-[1px] rounded shadow-sm">
                                                 {peakPnlRound >= 0 ? '+' : ''}
                                                 {peakPnlRound.toFixed(0)}
                                             </span>

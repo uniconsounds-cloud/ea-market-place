@@ -1,9 +1,17 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { Shield, Lock, Unlock, Scissors, Play, CheckCircle2, AlertTriangle, ChevronDown, RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Shield, Lock, Unlock, Scissors, Play, CheckCircle2, AlertTriangle, ChevronDown, RefreshCw, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter,
+} from '@/components/ui/dialog';
 import type { ChartOrderItem, SmartChartData } from '@/components/smart-vortex-chart';
 
 interface ExtendedOrderItem extends ChartOrderItem {
@@ -53,16 +61,32 @@ export default function HedgeShieldPanel({
     onHedgeAction,
 }: HedgeShieldPanelProps) {
     const [expanded, setExpanded] = useState(false);
+    const [draftEnabled, setDraftEnabled] = useState<boolean>(enableAutoHedge);
     const [draftDd, setDraftDd] = useState<number>(hedgeDdPercent || 15);
+    const [draftPauseAfter, setDraftPauseAfter] = useState<boolean>(pauseAfterHedge);
+    const [confirmImmediateOpen, setConfirmImmediateOpen] = useState<boolean>(false);
     const [customLot, setCustomLot] = useState<string>('0.05');
     const [cutWithMatchHedge, setCutWithMatchHedge] = useState<boolean>(true);
     const [showOrderList, setShowOrderList] = useState<boolean>(false);
+
+    useEffect(() => {
+        setDraftEnabled(enableAutoHedge);
+        setDraftDd(hedgeDdPercent || 15);
+        setDraftPauseAfter(pauseAfterHedge);
+    }, [enableAutoHedge, hedgeDdPercent, pauseAfterHedge]);
+
+    const isSettingsDirty =
+        draftEnabled !== enableAutoHedge ||
+        Math.round(draftDd) !== Math.round(hedgeDdPercent || 15) ||
+        draftPauseAfter !== pauseAfterHedge;
 
     const isWaitingEa = sending || isPendingAck;
     const isOpen = expanded || hedgeActive || hedgeCycleLocked;
     const digits = chart?.digits ?? 2;
     const ddTriggerMoney = balance > 0 ? -(balance * (hedgeDdPercent / 100)) : 0;
+    const draftDdTriggerMoney = balance > 0 ? -(balance * (draftDd / 100)) : 0;
     const currentDdPct = balance > 0 && cyclePnl < 0 ? (Math.abs(cyclePnl) / balance) * 100 : 0;
+    const currentBid = chart?.bid ?? 0;
 
     // Open Grid/Rescue orders sorted from worst losing to best
     const stuckOrders = useMemo(() => {
@@ -87,8 +111,7 @@ export default function HedgeShieldPanel({
             }`}
         >
             {/* Compact Rectangular Header (Mobile-First Touch Target) */}
-            <button
-                type="button"
+            <div
                 onClick={() => setExpanded((prev) => !prev)}
                 className="w-full text-left p-2.5 sm:p-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-white/[0.02] rounded-xl transition-colors"
             >
@@ -105,7 +128,8 @@ export default function HedgeShieldPanel({
                         }`}
                     />
                     <span className="font-bold text-xs sm:text-sm text-slate-100">
-                        Hedge Shield (เกราะกันพอร์ต DD)
+                        Hedge Shield
+                        <span className="hidden sm:inline text-slate-400 font-normal ml-1">(เกราะกันพอร์ต DD)</span>
                     </span>
                     {hedgeActive ? (
                         <Badge className="bg-amber-500/25 border border-amber-400/60 text-amber-200 font-mono text-[10px]">
@@ -116,31 +140,64 @@ export default function HedgeShieldPanel({
                         <Badge className="bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 font-mono text-[10px]">
                             ปลด Hedge แล้ว • พักรอผู้ใช้สั่งต่อ
                         </Badge>
-                    ) : (
-                        <Badge
-                            variant="outline"
-                            className={`font-mono text-[10px] ${
-                                enableAutoHedge
-                                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                                    : 'border-slate-600 text-slate-400'
-                            }`}
-                        >
-                            {enableAutoHedge ? `ON • ล็อกที่ -${hedgeDdPercent}%` : 'OFF'}
-                        </Badge>
-                    )}
+                    ) : null}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
                     {isWaitingEa && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
                             <RefreshCw className="w-3 h-3 animate-spin" />
                             รอ EA ตอบกลับ...
                         </span>
                     )}
-                    {!isWaitingEa && !hedgeActive && enableAutoHedge && ddTriggerMoney < 0 && (
-                        <span className="text-[10px] font-mono text-slate-400 hidden sm:inline">
-                            จุดทำงาน: {ddTriggerMoney.toFixed(0)} {currency} (ตอนนี้ -{currentDdPct.toFixed(1)}%)
-                        </span>
+                    {!isWaitingEa && !hedgeActive && !hedgeCycleLocked && (
+                        <>
+                            {enableAutoHedge && ddTriggerMoney < 0 && (
+                                <span className="text-[10px] font-mono text-slate-400 hidden md:inline mr-1">
+                                    จุดทำงาน: {ddTriggerMoney.toFixed(0)} {currency} (ตอนนี้ -{currentDdPct.toFixed(1)}%)
+                                </span>
+                            )}
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpanded((prev) => (enableAutoHedge ? !prev : true));
+                                }}
+                                className={`h-7 px-2.5 font-mono text-[10px] sm:text-[11px] font-bold ${
+                                    enableAutoHedge
+                                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                                        : 'border-cyan-500/45 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
+                                }`}
+                            >
+                                {enableAutoHedge ? (
+                                    `ON • ล็อกที่ -${hedgeDdPercent}%`
+                                ) : (
+                                    <>
+                                        <SlidersHorizontal className="w-3 h-3 mr-1" />
+                                        ตั้งค่า Hedge
+                                    </>
+                                )}
+                            </Button>
+
+                            {openPos > 0 && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={sending}
+                                    variant="outline"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setConfirmImmediateOpen(true);
+                                    }}
+                                    className="h-7 px-2.5 font-mono text-[10px] sm:text-[11px] font-bold border-amber-500/55 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                                >
+                                    <Lock className="w-3 h-3 mr-1" />
+                                    Hedge ทันที
+                                </Button>
+                            )}
+                        </>
                     )}
                     <ChevronDown
                         className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
@@ -148,7 +205,7 @@ export default function HedgeShieldPanel({
                         }`}
                     />
                 </div>
-            </button>
+            </div>
 
             {/* Waiting for EA ACK Banner */}
             {isWaitingEa && (
@@ -163,54 +220,40 @@ export default function HedgeShieldPanel({
             {/* Expandable Body */}
             {isOpen && (
                 <div className={`px-2.5 sm:px-3 pb-3 pt-2 border-t border-slate-700/50 space-y-3 ${isWaitingEa ? 'pointer-events-none opacity-65' : ''}`}>
-                    {/* 1. Simple 2-Setting Bar + Post-Hedge Behavior */}
+                    {/* 1. Draft Auto-Hedge Settings + Explicit Save Confirmation */}
                     <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-slate-200">1. เปิดใช้งาน Hedge Shield</span>
+                                <span className="text-xs font-bold text-slate-200">1. เปิดใช้งาน Auto Hedge Shield</span>
                                 <Button
                                     type="button"
                                     size="sm"
                                     disabled={sending}
-                                    variant={enableAutoHedge ? 'default' : 'outline'}
-                                    onClick={() => onUpdateSettings(!enableAutoHedge, draftDd, pauseAfterHedge)}
+                                    variant={draftEnabled ? 'default' : 'outline'}
+                                    onClick={() => setDraftEnabled((prev) => !prev)}
                                     className={`h-7 px-3 text-xs font-bold ${
-                                        enableAutoHedge
+                                        draftEnabled
                                             ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                                             : 'border-slate-600 text-slate-300'
                                     }`}
                                 >
-                                    {enableAutoHedge ? 'เปิด (ON)' : 'ปิด (OFF)'}
+                                    {draftEnabled ? 'เปิด (ON)' : 'ปิด (OFF)'}
                                 </Button>
                             </div>
-
-                            {!hedgeActive && openPos > 0 && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={sending}
-                                    variant="outline"
-                                    onClick={() =>
-                                        onHedgeAction(
-                                            { hedge_action: 'TRIGGER_NOW' },
-                                            'สั่งล็อก Hedge Shield ทันทีแล้ว (Net Lot = 0)'
-                                        )
-                                    }
-                                    className="h-7 px-2.5 text-[11px] border-amber-500/50 text-amber-300 hover:bg-amber-500/15"
-                                >
-                                    <Lock className="w-3 h-3 mr-1" />
-                                    ล็อก Hedge ทันที
-                                </Button>
+                            {isSettingsDirty && (
+                                <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-400/40 px-1.5 py-0.5 rounded">
+                                    ยังไม่บันทึก
+                                </span>
                             )}
                         </div>
 
-                        {/* DD% Preset Pills (Mobile-friendly) */}
+                        {/* DD% Preset Pills (Draft only until confirmed) */}
                         <div className="space-y-1.5">
                             <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                                 <span className="text-slate-300 font-semibold">
-                                    2. หยุด DD ที่ (% ของ Balance): <strong className="text-amber-300">{hedgeDdPercent}%</strong>
-                                    {ddTriggerMoney < 0 && (
-                                        <span className="text-slate-400 ml-1">({ddTriggerMoney.toFixed(0)} {currency})</span>
+                                    2. หยุด DD ที่ (% ของ Balance): <strong className="text-amber-300">{draftDd}%</strong>
+                                    {draftDdTriggerMoney < 0 && (
+                                        <span className="text-slate-400 ml-1">({draftDdTriggerMoney.toFixed(0)} {currency})</span>
                                     )}
                                 </span>
                             </div>
@@ -220,12 +263,9 @@ export default function HedgeShieldPanel({
                                         key={`dd-pct-${pct}`}
                                         type="button"
                                         disabled={sending}
-                                        onClick={() => {
-                                            setDraftDd(pct);
-                                            onUpdateSettings(enableAutoHedge, pct, pauseAfterHedge);
-                                        }}
+                                        onClick={() => setDraftDd(pct)}
                                         className={`h-8 rounded-lg border font-mono text-xs font-bold transition-colors ${
-                                            Math.round(hedgeDdPercent) === pct
+                                            Math.round(draftDd) === pct
                                                 ? 'border-amber-400 bg-amber-500/25 text-amber-200'
                                                 : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-slate-500'
                                         }`}
@@ -236,16 +276,16 @@ export default function HedgeShieldPanel({
                             </div>
                         </div>
 
-                        {/* Post-Hedge Behavior Toggle */}
+                        {/* Post-Hedge Behavior Toggle (Draft only until confirmed) */}
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-[11px]">
                             <span className="text-slate-300">หลังปลด Hedge หมดแล้ว:</span>
                             <div className="flex items-center gap-1.5">
                                 <button
                                     type="button"
                                     disabled={sending}
-                                    onClick={() => onUpdateSettings(enableAutoHedge, hedgeDdPercent, true)}
+                                    onClick={() => setDraftPauseAfter(true)}
                                     className={`px-2.5 py-1 rounded-md border font-bold transition-colors ${
-                                        pauseAfterHedge
+                                        draftPauseAfter
                                             ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
                                             : 'border-slate-700 bg-slate-900 text-slate-400'
                                     }`}
@@ -255,9 +295,9 @@ export default function HedgeShieldPanel({
                                 <button
                                     type="button"
                                     disabled={sending}
-                                    onClick={() => onUpdateSettings(enableAutoHedge, hedgeDdPercent, false)}
+                                    onClick={() => setDraftPauseAfter(false)}
                                     className={`px-2.5 py-1 rounded-md border font-bold transition-colors ${
-                                        !pauseAfterHedge
+                                        !draftPauseAfter
                                             ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
                                             : 'border-slate-700 bg-slate-900 text-slate-400'
                                     }`}
@@ -265,6 +305,41 @@ export default function HedgeShieldPanel({
                                     ทำงานต่อเลย
                                 </button>
                             </div>
+                        </div>
+
+                        {/* Confirm / Reset Settings Footer */}
+                        <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-slate-800/80">
+                            {isSettingsDirty && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={sending}
+                                    onClick={() => {
+                                        setDraftEnabled(enableAutoHedge);
+                                        setDraftDd(hedgeDdPercent || 15);
+                                        setDraftPauseAfter(pauseAfterHedge);
+                                    }}
+                                    className="h-8 px-2.5 text-xs text-slate-400 hover:text-slate-200"
+                                >
+                                    <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                                    รีเซ็ต
+                                </Button>
+                            )}
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={sending || !isSettingsDirty}
+                                onClick={() => onUpdateSettings(draftEnabled, draftDd, draftPauseAfter)}
+                                className={`h-8 px-3.5 text-xs font-bold ${
+                                    isSettingsDirty
+                                        ? 'bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 hover:opacity-95 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
+                                        : 'bg-slate-800 text-slate-400'
+                                }`}
+                            >
+                                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                                ยืนยันการตั้งค่า Hedge
+                            </Button>
                         </div>
                     </div>
 
@@ -519,6 +594,73 @@ export default function HedgeShieldPanel({
                     )}
                 </div>
             )}
+
+            {/* Confirmation Modal for Immediate Hedge */}
+            <Dialog open={confirmImmediateOpen} onOpenChange={setConfirmImmediateOpen}>
+                <DialogContent className="bg-[#060b16] border border-amber-500/40 text-slate-100 max-w-sm w-[94vw] p-4 rounded-2xl shadow-[0_0_40px_rgba(245,158,11,0.2)]">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-amber-300 font-mono text-sm">
+                            <Lock className="w-4 h-4 shrink-0" />
+                            ยืนยันสั่งล็อก Hedge ทันที
+                        </DialogTitle>
+                        <DialogDescription className="text-xs text-slate-300">
+                            ระบบจะเปิดไม้ Hedge ทันทีเพื่อล็อก Net Lot ให้สมดุล (≈ 0) และหยุดความเสี่ยงชั่วคราว
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950/80 p-3 font-mono text-center my-1">
+                        <div>
+                            <div className="text-[10px] text-slate-400">ราคาปัจจุบัน</div>
+                            <div className="text-sm font-extrabold text-cyan-300 tabular-nums mt-0.5">
+                                {currentBid > 0 ? currentBid.toFixed(digits) : '--'}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-[10px] text-slate-400">PnL ปัจจุบัน</div>
+                            <div
+                                className={`text-sm font-extrabold tabular-nums mt-0.5 ${
+                                    cyclePnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                }`}
+                            >
+                                {cyclePnl >= 0 ? '+' : ''}
+                                {cyclePnl.toFixed(2)} {currency}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="text-[11px] font-mono text-slate-400 text-center">
+                        ไม้ที่เปิดอยู่ตอนนี้: <strong className="text-slate-200">{openPos} ไม้</strong>
+                    </div>
+
+                    <DialogFooter className="flex-row gap-2 sm:justify-end mt-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setConfirmImmediateOpen(false)}
+                            className="flex-1 sm:flex-none border-slate-700 text-slate-300 text-xs"
+                        >
+                            ยกเลิก
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            disabled={sending}
+                            onClick={() => {
+                                onHedgeAction(
+                                    { hedge_action: 'TRIGGER_NOW' },
+                                    'สั่งล็อก Hedge Shield ทันทีแล้ว (Net Lot = 0)'
+                                );
+                                setConfirmImmediateOpen(false);
+                            }}
+                            className="flex-1 sm:flex-none bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
+                        >
+                            <Lock className="w-3.5 h-3.5 mr-1" />
+                            ยืนยัน Hedge ทันที
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
