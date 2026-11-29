@@ -1558,7 +1558,7 @@ export default function SmartTacticalOverview({
                                                             const deltaPts = k * ladderMajorStep;
                                                             const lvlPrice = activeBid + deltaPts * pointSize;
                                                             const yPct = pctOf(lvlPrice);
-                                                            if (yPct < 4 || yPct > 96) return null;
+                                                            if (yPct < 4 || yPct > 89) return null;
                                                             const netLot = metrics.buyLot - metrics.sellLot;
                                                             const projPnl =
                                                                 metrics.totalTrades > 0
@@ -1681,6 +1681,9 @@ export default function SmartTacticalOverview({
                                                         pillCls: 'border-fuchsia-400/75 bg-fuchsia-500/25 text-fuchsia-200',
                                                     });
                                                 }
+
+                                                // Sort strictly from highest price (top) to lowest price (bottom)
+                                                strategyLines.sort((a, b) => b.price - a.price);
 
                                                 const inView = strategyLines.filter((l) => l.price >= activeMinP && l.price <= activeMaxP);
                                                 const aboveView = strategyLines.filter((l) => l.price > activeMaxP);

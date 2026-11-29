@@ -1906,7 +1906,8 @@ function SmartEACockpitContent() {
                                     </div>
 
                                     {/* LINE 2: Normal = Trend Only | Frozen = Trend + Vote Signal & Direction */}
-                                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0">
+                                    <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap min-w-0">
+                                        <div className="flex items-center gap-1.5 min-w-0">
                                         {/* Trend Signal Pill (always visible in both Normal and Frozen) */}
                                         {tc ? (
                                             <span
@@ -1991,7 +1992,7 @@ function SmartEACockpitContent() {
                                                 <span className="text-slate-600 text-xs shrink-0">|</span>
                                                 <span
                                                     className={cn(
-                                                        'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-extrabold shrink-0',
+                                                        'inline-flex items-center gap-1 h-[22px] px-1.5 rounded-md border font-mono text-[10px] font-extrabold shrink-0',
                                                         passedVote
                                                             ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300'
                                                             : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-200'
@@ -2000,66 +2001,76 @@ function SmartEACockpitContent() {
                                                     <span className="sm:hidden">Vote</span>
                                                     <span className="hidden sm:inline">Vote Rescue</span>
                                                     {vc.direction === 'BUY' ? (
-                                                        <span className="text-emerald-300">▲BUY</span>
+                                                        <span className="inline-flex items-center gap-1 text-emerald-300">
+                                                            <svg viewBox="0 0 10 9" className="w-2.5 h-2.5 shrink-0">
+                                                                <polygon points="5,0 10,9 0,9" fill="currentColor" />
+                                                            </svg>
+                                                            <span>BUY</span>
+                                                        </span>
                                                     ) : vc.direction === 'SELL' ? (
-                                                        <span className="text-rose-300">▼SELL</span>
+                                                        <span className="inline-flex items-center gap-1 text-rose-300">
+                                                            <svg viewBox="0 0 10 9" className="w-2.5 h-2.5 shrink-0">
+                                                                <polygon points="0,0 10,0 5,9" fill="currentColor" />
+                                                            </svg>
+                                                            <span>SELL</span>
+                                                        </span>
                                                     ) : (
                                                         <span>{vc.direction}</span>
                                                     )}
-                                                    <span className="opacity-90">
-                                                        {vc.yes_w}/{vc.total_w}
-                                                    </span>
-                                                    <span className="hidden sm:inline opacity-75">
-                                                        ({scorePct.toFixed(0)}%/{passPct.toFixed(0)}%)
+                                                    <span className="hidden sm:inline opacity-90">
+                                                        {vc.yes_w}/{vc.total_w} ({scorePct.toFixed(0)}%/{passPct.toFixed(0)}%)
                                                     </span>
                                                 </span>
 
-                                                {displayEntryVoters.map((v) => {
-                                                    const isOff = v.vote === 'OFF' || v.weight <= 0;
-                                                    const isYes = v.vote === 'YES';
-                                                    const isNo = v.vote === 'NO';
-                                                    return (
-                                                        <span
-                                                            key={v.id}
-                                                            title={`${v.label} (w${v.weight}): ${isYes ? `${vc.direction} ผ่าน` : v.vote}`}
-                                                            className={cn(
-                                                                'inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-bold shrink-0',
-                                                                isOff
-                                                                    ? 'border-slate-700/70 bg-slate-900/60 text-slate-500'
-                                                                    : isYes
-                                                                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                                                                    : isNo
-                                                                    ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
-                                                                    : 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                                                            )}
-                                                        >
-                                                            {isOff ? (
-                                                                <span className="text-slate-500 font-black">-</span>
-                                                            ) : isYes ? (
-                                                                vc.direction === 'BUY' ? (
-                                                                    <svg viewBox="0 0 8 7" className="w-2 h-2 text-emerald-400 shrink-0">
-                                                                        <polygon points="4,0 8,7 0,7" fill="currentColor" />
-                                                                    </svg>
-                                                                ) : vc.direction === 'SELL' ? (
-                                                                    <svg viewBox="0 0 8 7" className="w-2 h-2 text-emerald-400 shrink-0">
-                                                                        <polygon points="0,0 8,0 4,7" fill="currentColor" />
-                                                                    </svg>
+                                                <div className="inline-flex items-center gap-1 shrink-0">
+                                                    {displayEntryVoters.slice(0, 3).map((v) => {
+                                                        const isOff = v.vote === 'OFF' || v.weight <= 0;
+                                                        const isYes = v.vote === 'YES';
+                                                        const isNo = v.vote === 'NO';
+                                                        return (
+                                                            <span
+                                                                key={v.id}
+                                                                title={`${v.label} (w${v.weight}): ${isYes ? `${vc.direction} ผ่าน` : v.vote}`}
+                                                                className={cn(
+                                                                    'inline-flex items-center justify-center shrink-0 font-mono text-[10px] font-bold border',
+                                                                    'w-[22px] h-[22px] rounded-full sm:w-auto sm:h-[22px] sm:rounded-md sm:px-1.5 sm:gap-1',
+                                                                    isOff
+                                                                        ? 'border-slate-700/70 bg-slate-900/60 text-slate-500'
+                                                                        : isYes
+                                                                        ? 'border-emerald-400/80 bg-emerald-500/20 text-emerald-300'
+                                                                        : isNo
+                                                                        ? 'border-rose-400/80 bg-rose-500/20 text-rose-300'
+                                                                        : 'border-amber-400/80 bg-amber-500/20 text-amber-300'
+                                                                )}
+                                                            >
+                                                                {isOff ? (
+                                                                    <span className="text-slate-500 font-black leading-none">-</span>
+                                                                ) : isYes ? (
+                                                                    vc.direction === 'BUY' ? (
+                                                                        <svg viewBox="0 0 10 9" className="w-2.5 h-2.5 text-emerald-400 shrink-0">
+                                                                            <polygon points="5,0 10,9 0,9" fill="currentColor" />
+                                                                        </svg>
+                                                                    ) : vc.direction === 'SELL' ? (
+                                                                        <svg viewBox="0 0 10 9" className="w-2.5 h-2.5 text-emerald-400 shrink-0">
+                                                                            <polygon points="0,0 10,0 5,9" fill="currentColor" />
+                                                                        </svg>
+                                                                    ) : (
+                                                                        <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                                                                    )
+                                                                ) : isNo ? (
+                                                                    <XCircle className="w-3 h-3 text-rose-400 shrink-0" />
                                                                 ) : (
-                                                                    <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
-                                                                )
-                                                            ) : isNo ? (
-                                                                <XCircle className="w-2.5 h-2.5 text-rose-400 shrink-0" />
-                                                            ) : (
-                                                                <Activity className="w-2.5 h-2.5 text-amber-400 shrink-0" />
-                                                            )}
-                                                            <span>{v.id}</span>
-                                                        </span>
-                                                    );
-                                                })}
+                                                                    <Activity className="w-3 h-3 text-amber-400 shrink-0" />
+                                                                )}
+                                                                <span className="hidden sm:inline">{v.id}</span>
+                                                            </span>
+                                                        );
+                                                    })}
+                                                </div>
 
                                                 <span
                                                     className={cn(
-                                                        'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold shrink-0',
+                                                        'hidden md:inline-flex items-center gap-1 h-[22px] px-2 rounded-md border font-mono text-[10px] font-bold shrink-0',
                                                         vc.mode === 'BET_ACTIVE'
                                                             ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                                                             : vc.approved
@@ -2079,6 +2090,7 @@ function SmartEACockpitContent() {
                                                 </span>
                                             </>
                                         )}
+                                        </div>
 
                                         <span className="ml-auto text-[10px] text-slate-400 hidden sm:inline shrink-0">
                                             {isFreezeVoteExpanded ? 'คลิกเพื่อย่อ' : 'คลิกดูรายละเอียด'}
