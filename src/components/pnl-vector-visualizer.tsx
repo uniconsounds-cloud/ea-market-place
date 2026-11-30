@@ -435,7 +435,7 @@ export function PnlVectorVisualizer({
     const CX = W / 2;
     const HALF_SPAN = 140;
     const ROW_STEP = 15;
-    const CALLOUT_H = 44;
+    const CALLOUT_H = 54;
 
     const buyHdgIdx = buyDisplayRows.findIndex((r) => r.isHdgRow);
     const sellHdgIdx = sellDisplayRows.findIndex((r) => r.isHdgRow);
@@ -771,7 +771,7 @@ export function PnlVectorVisualizer({
                                     x={4}
                                     y={cy}
                                     width={W - 8}
-                                    height={36}
+                                    height={46}
                                     rx={5}
                                     fill={isCutInProgress ? 'rgba(180, 83, 9, 0.28)' : 'rgba(88, 28, 135, 0.34)'}
                                     stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.65)' : 'rgba(192, 132, 252, 0.55)'}
@@ -874,13 +874,68 @@ export function PnlVectorVisualizer({
                                         <text x={11} y={cy + 22.5} fontSize="6.9" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
                                             {isCutInProgress
                                                 ? `กำลังดำเนินการตัด ${activeHedgeInfo.hdgLabel} (${freeTrimGuide.trimLot.toFixed(2)}L)...`
-                                                : `ตัด ${freeTrimGuide.trimLot.toFixed(2)}L • เหลือ HDG ${freeTrimGuide.remLot.toFixed(2)}L | B:${freeTrimGuide.afterBuyLot.toFixed(2)} S:${freeTrimGuide.afterSellLot.toFixed(2)} (Net ${freeTrimGuide.afterNetLot >= 0 ? '+' : ''}${freeTrimGuide.afterNetLot.toFixed(2)})`}
+                                                : `ตัด ${freeTrimGuide.trimLot.toFixed(2)}L • เหลือ HDG ${freeTrimGuide.remLot.toFixed(2)}L | รับรู้: ${freeTrimGuide.cutPnl >= 0 ? '+' : ''}${freeTrimGuide.cutPnl.toFixed(1)} • คงเหลือ: ${freeTrimGuide.remPnl >= 0 ? '+' : ''}${freeTrimGuide.remPnl.toFixed(1)} ${currency}`}
                                         </text>
-                                        <text x={11} y={cy + 32} fontSize="6.7" fill="#cbd5e1">
-                                            {isCutInProgress
-                                                ? 'รอ EA ปิดออเดอร์และซิงค์สถานะ...'
-                                                : `รับรู้ HDG: ${freeTrimGuide.cutPnl >= 0 ? '+' : ''}${freeTrimGuide.cutPnl.toFixed(1)} • คงเหลือ HDG: ${freeTrimGuide.remPnl >= 0 ? '+' : ''}${freeTrimGuide.remPnl.toFixed(1)} ${currency}`}
-                                        </text>
+
+                                        {/* Horizontal Post-Cut Lot Balance / Tilt Meter (Left=SELL, Right=BUY) + Direction Triangle */}
+                                        {(() => {
+                                            const barLeft = 48;
+                                            const barW = 166;
+                                            const barMid = barLeft + barW / 2;
+                                            const barY = cy + 34.5;
+                                            const totalAfter = Math.max(0.01, freeTrimGuide.afterBuyLot + freeTrimGuide.afterSellLot);
+                                            const tiltRatio = Math.max(-1, Math.min(1, freeTrimGuide.afterNetLot / totalAfter));
+                                            const fillX = barMid + tiltRatio * (barW / 2);
+                                            const isBuyTilt = freeTrimGuide.afterNetLot > 0.004;
+                                            const isSellTilt = freeTrimGuide.afterNetLot < -0.004;
+                                            const tiltColor = isBuyTilt ? '#38bdf8' : isSellTilt ? '#fb923c' : '#facc15';
+                                            return (
+                                                <g>
+                                                    <text x={11} y={barY + 2.5} fontSize="6.8" fontWeight="bold" fill="#fb923c">
+                                                        S {freeTrimGuide.afterSellLot.toFixed(2)}
+                                                    </text>
+                                                    <rect x={barLeft} y={barY - 2.5} width={barW} height={5} rx={2.5} fill="#0f172a" stroke="#1e293b" strokeWidth="0.6" />
+                                                    <line x1={barMid} y1={barY - 4} x2={barMid} y2={barY + 4} stroke="#64748b" strokeWidth="0.9" />
+                                                    {(isBuyTilt || isSellTilt) && (
+                                                        <line
+                                                            x1={barMid}
+                                                            y1={barY}
+                                                            x2={fillX}
+                                                            y2={barY}
+                                                            stroke={tiltColor}
+                                                            strokeWidth="4.2"
+                                                            strokeLinecap="round"
+                                                        />
+                                                    )}
+                                                    <circle cx={fillX} cy={barY} r="2.6" fill={tiltColor} stroke="#050811" strokeWidth="0.8" />
+                                                    <text x={barLeft + barW + 5} y={barY + 2.5} fontSize="6.8" fontWeight="bold" fill="#38bdf8">
+                                                        B {freeTrimGuide.afterBuyLot.toFixed(2)}
+                                                    </text>
+                                                    {/* Direction Triangle + Net Label */}
+                                                    {isBuyTilt ? (
+                                                        <polygon
+                                                            points={`${barLeft + barW + 46},${barY - 3.5} ${barLeft + barW + 42.5},${barY + 2.5} ${barLeft + barW + 49.5},${barY + 2.5}`}
+                                                            fill="#38bdf8"
+                                                        />
+                                                    ) : isSellTilt ? (
+                                                        <polygon
+                                                            points={`${barLeft + barW + 46},${barY + 3} ${barLeft + barW + 42.5},${barY - 3} ${barLeft + barW + 49.5},${barY - 3}`}
+                                                            fill="#fb923c"
+                                                        />
+                                                    ) : (
+                                                        <circle cx={barLeft + barW + 46} cy={barY} r="2.5" fill="#facc15" />
+                                                    )}
+                                                    <text x={barLeft + barW + 53} y={barY + 2.5} fontSize="6.8" fontWeight="bold" fill={tiltColor}>
+                                                        {isBuyTilt
+                                                            ? `+${freeTrimGuide.afterNetLot.toFixed(2)} BUY`
+                                                            : isSellTilt
+                                                            ? `${freeTrimGuide.afterNetLot.toFixed(2)} SELL`
+                                                            : '0.00 สมดุล'}
+                                                    </text>
+                                                </g>
+                                            );
+                                        })()}
+
                                         <g
                                             className={isCutInProgress ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}
                                             onClick={(e) => {
@@ -901,8 +956,8 @@ export function PnlVectorVisualizer({
                                                 });
                                             }}
                                         >
-                                            <rect x={W - 96} y={cy + 14} width={86} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
-                                            <text x={W - 53} y={cy + 25.5} textAnchor="middle" fontSize="7" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
+                                            <rect x={W - 96} y={cy + 24} width={86} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
+                                            <text x={W - 53} y={cy + 35.5} textAnchor="middle" fontSize="7" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
                                                 {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัด Hedge'}
                                             </text>
                                         </g>
@@ -949,10 +1004,27 @@ export function PnlVectorVisualizer({
                             const showFreeHedge = Boolean(r.isHdgRow && freeTrimGuide && freeTrimGuide.isBuyHdg);
                             const pulseOpp = Boolean(r.isTargetOppRow && cutGuide);
                             return (
-                                <g key={`b-ord-${idx}`}>
+                                <g
+                                    key={`b-ord-${idx}`}
+                                    onClick={r.isHdgRow ? (e) => e.stopPropagation() : undefined}
+                                >
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
                                     {showFreeHedge && freeTrimGuide ? (
                                         <>
+                                            <rect
+                                                x={Math.min(CX, freeTrimGuide.trackEndX) - 6}
+                                                y={y - 7}
+                                                width={Math.abs(freeTrimGuide.trackEndX - CX) + 12}
+                                                height={14}
+                                                fill="transparent"
+                                                className="cursor-ew-resize"
+                                                onPointerDown={(e) => {
+                                                    e.stopPropagation();
+                                                    setIsDraggingHdg(true);
+                                                    updateFreeTrimFromClientX(e.clientX);
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            />
                                             {Math.abs(freeTrimGuide.trackEndX - CX) > Math.abs(xEnd - CX) && (
                                                 <line x1={CX} y1={y} x2={freeTrimGuide.trackEndX} y2={y} stroke="rgba(168,85,247,0.22)" strokeWidth="4" strokeLinecap="round" />
                                             )}
@@ -996,6 +1068,7 @@ export function PnlVectorVisualizer({
                                                     setIsDraggingHdg(true);
                                                     updateFreeTrimFromClientX(e.clientX);
                                                 }}
+                                                onClick={(e) => e.stopPropagation()}
                                             />
                                         </>
                                     ) : showSplitHedge && cutGuide ? (
@@ -1158,10 +1231,27 @@ export function PnlVectorVisualizer({
                             const showFreeHedge = Boolean(r.isHdgRow && freeTrimGuide && !freeTrimGuide.isBuyHdg);
                             const pulseOpp = Boolean(r.isTargetOppRow && cutGuide);
                             return (
-                                <g key={`s-ord-${idx}`}>
+                                <g
+                                    key={`s-ord-${idx}`}
+                                    onClick={r.isHdgRow ? (e) => e.stopPropagation() : undefined}
+                                >
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
                                     {showFreeHedge && freeTrimGuide ? (
                                         <>
+                                            <rect
+                                                x={Math.min(CX, freeTrimGuide.trackEndX) - 6}
+                                                y={y - 7}
+                                                width={Math.abs(freeTrimGuide.trackEndX - CX) + 12}
+                                                height={14}
+                                                fill="transparent"
+                                                className="cursor-ew-resize"
+                                                onPointerDown={(e) => {
+                                                    e.stopPropagation();
+                                                    setIsDraggingHdg(true);
+                                                    updateFreeTrimFromClientX(e.clientX);
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            />
                                             {Math.abs(freeTrimGuide.trackEndX - CX) > Math.abs(xEnd - CX) && (
                                                 <line x1={CX} y1={y} x2={freeTrimGuide.trackEndX} y2={y} stroke="rgba(168,85,247,0.22)" strokeWidth="4" strokeLinecap="round" />
                                             )}
@@ -1205,6 +1295,7 @@ export function PnlVectorVisualizer({
                                                     setIsDraggingHdg(true);
                                                     updateFreeTrimFromClientX(e.clientX);
                                                 }}
+                                                onClick={(e) => e.stopPropagation()}
                                             />
                                         </>
                                     ) : showSplitHedge && cutGuide ? (
