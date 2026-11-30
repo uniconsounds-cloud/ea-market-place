@@ -29,6 +29,8 @@ export function PnlVectorVisualizer({
 }: PnlVectorVisualizerProps) {
     const [bidOffset, setBidOffset] = useState(0);
     const [modelAExpanded, setModelAExpanded] = useState(false);
+    const [buyCollapsed, setBuyCollapsed] = useState(false);
+    const [sellCollapsed, setSellCollapsed] = useState(false);
     const [marketOpen, setMarketOpen] = useState<boolean>(() => isGoldMarketOpen());
     const digits = chart?.digits ?? 2;
     const rawBid = chart?.bid ?? 0;
@@ -117,14 +119,120 @@ export function PnlVectorVisualizer({
 
     const { buyOrders, sellOrders, buyLot, sellLot, buySum, sellSum, netSum, maxMag, maxOrderMag, hedgeCount, rcCount } = data;
 
+    type StackRow = {
+        label: string;
+        lot: number;
+        u: number;
+        p: number;
+        nameColor: string;
+        barColor: string;
+        highlight: boolean;
+    };
+
+    const buildRows = (list: typeof buyOrders, side: 'B' | 'S', collapsed: boolean): StackRow[] => {
+        if (!collapsed) {
+            let gridIdx = 0;
+            return list.map((o) => {
+                const u = o.u ?? 0;
+                const isHdg = Boolean((o as any).h);
+                const isRc = Boolean((o as any).x) && !isHdg;
+                if (!isHdg && !isRc) gridIdx++;
+                const label = isHdg ? `HDG ${side}` : isRc ? `RC ${side}` : `${side}${gridIdx}`;
+                const nameColor = isHdg ? '#e879f9' : isRc ? '#fbbf24' : side === 'B' ? '#38bdf8' : '#fb923c';
+                const barColor = isHdg
+                    ? '#c084fc'
+                    : isRc
+                    ? '#f59e0b'
+                    : side === 'B'
+                    ? u >= 0
+                        ? '#22d3ee'
+                        : '#f43f5e'
+                    : u >= 0
+                    ? '#10b981'
+                    : '#fb923c';
+                return {
+                    label,
+                    lot: Number(o.l || 0),
+                    u,
+                    p: o.p,
+                    nameColor,
+                    barColor,
+                    highlight: isHdg || isRc,
+                };
+            });
+        }
+
+        const groups = {
+            grid: { count: 0, lot: 0, u: 0, wPrice: 0 },
+            hdg: { count: 0, lot: 0, u: 0, wPrice: 0 },
+            rc: { count: 0, lot: 0, u: 0, wPrice: 0 },
+        };
+        for (const o of list) {
+            const isHdg = Boolean((o as any).h);
+            const isRc = Boolean((o as any).x) && !isHdg;
+            const g = isHdg ? groups.hdg : isRc ? groups.rc : groups.grid;
+            const l = Number(o.l || 0);
+            g.count += 1;
+            g.lot += l;
+            g.u += o.u ?? 0;
+            g.wPrice += o.p * Math.max(0.01, l);
+        }
+        const rows: StackRow[] = [];
+        if (groups.grid.count > 0) {
+            const denom = Math.max(0.01, groups.grid.lot);
+            rows.push({
+                label: `${side === 'B' ? 'BUY' : 'SELL'}(${groups.grid.count})`,
+                lot: groups.grid.lot,
+                u: groups.grid.u,
+                p: groups.grid.wPrice / denom,
+                nameColor: side === 'B' ? '#38bdf8' : '#fb923c',
+                barColor: side === 'B' ? (groups.grid.u >= 0 ? '#22d3ee' : '#f43f5e') : groups.grid.u >= 0 ? '#10b981' : '#fb923c',
+                highlight: true,
+            });
+        }
+        if (groups.hdg.count > 0) {
+            const denom = Math.max(0.01, groups.hdg.lot);
+            rows.push({
+                label: `HDG ${side}(${groups.hdg.count})`,
+                lot: groups.hdg.lot,
+                u: groups.hdg.u,
+                p: groups.hdg.wPrice / denom,
+                nameColor: '#e879f9',
+                barColor: '#c084fc',
+                highlight: true,
+            });
+        }
+        if (groups.rc.count > 0) {
+            const denom = Math.max(0.01, groups.rc.lot);
+            rows.push({
+                label: `RC ${side}(${groups.rc.count})`,
+                lot: groups.rc.lot,
+                u: groups.rc.u,
+                p: groups.rc.wPrice / denom,
+                nameColor: '#fbbf24',
+                barColor: '#f59e0b',
+                highlight: true,
+            });
+        }
+        return rows;
+    };
+
+    const buyDisplayRows = buildRows(buyOrders, 'B', buyCollapsed);
+    const sellDisplayRows = buildRows(sellOrders, 'S', sellCollapsed);
+    const activeOrderScale = Math.max(
+        maxOrderMag,
+        ...buyDisplayRows.map((r) => Math.abs(r.u)),
+        ...sellDisplayRows.map((r) => Math.abs(r.u))
+    );
+
     // SVG Model A: Tightly-spaced 3 center summary bars + Price-ordered Buy/Sell stacks + Floating BID line
     const W = 440;
     const CX = W / 2;
     const HALF_SPAN = 140;
     const ROW_STEP = 15;
 
-    const buyStackCount = buyOrders.length;
-    const sellStackCount = sellOrders.length;
+    const buyStackCount = buyDisplayRows.length;
+    const sellStackCount = sellDisplayRows.length;
     const TOP_PAD = 28;
     const Y_BUY = TOP_PAD + buyStackCount * ROW_STEP + (buyStackCount > 0 ? 16 : 10);
     const Y_NET = Y_BUY + 11;   // Ultra-tight 11px spacing -> unified center core block
@@ -145,12 +253,12 @@ export function PnlVectorVisualizer({
         if (liveBid <= 0) return null;
         const pts: { p: number; y: number }[] = [];
         // Buy orders (idx 0 = lowest Buy near Y_BUY, idx n-1 = highest Buy at top)
-        for (let i = buyOrders.length - 1; i >= 0; i--) {
-            pts.push({ p: buyOrders[i].p, y: Y_BUY - 16 - i * ROW_STEP });
+        for (let i = buyDisplayRows.length - 1; i >= 0; i--) {
+            pts.push({ p: buyDisplayRows[i].p, y: Y_BUY - 16 - i * ROW_STEP });
         }
         // Sell orders (idx 0 = highest Sell near Y_SELL, idx m-1 = lowest Sell at bottom)
-        for (let i = 0; i < sellOrders.length; i++) {
-            pts.push({ p: sellOrders[i].p, y: SELL_STACK_START + i * ROW_STEP });
+        for (let i = 0; i < sellDisplayRows.length; i++) {
+            pts.push({ p: sellDisplayRows[i].p, y: SELL_STACK_START + i * ROW_STEP });
         }
         // Sort strictly by price descending (top -> bottom)
         pts.sort((a, b) => b.p - a.p);
@@ -332,19 +440,16 @@ export function PnlVectorVisualizer({
                         B(+) / S(-)
                     </text>
 
-                    {/* Individual BUY Orders stacked UPWARD above BUY TOTAL (sorted by price ascending) */}
-                    {(() => {
-                        let gridIdx = 0;
-                        return buyOrders.map((o, idx) => {
-                            const u = o.u ?? 0;
-                            const isHdg = Boolean((o as any).h);
-                            const isRc = Boolean((o as any).x) && !isHdg;
-                            if (!isHdg && !isRc) gridIdx++;
-                            const orderName = isHdg ? 'HDG B' : isRc ? 'RC B' : `B${gridIdx}`;
-                            const nameColor = isHdg ? '#e879f9' : isRc ? '#fbbf24' : '#38bdf8';
-                            const barColor = isHdg ? '#c084fc' : isRc ? '#f59e0b' : u >= 0 ? '#22d3ee' : '#f43f5e';
+                    {/* Individual BUY Orders stacked UPWARD above BUY TOTAL (click to toggle summary) */}
+                    <g
+                        onClick={() => setBuyCollapsed((prev) => !prev)}
+                        className="cursor-pointer"
+                    >
+                        <title>{buyCollapsed ? 'คลิกเพื่อกางดูไม้ BUY รายตัว' : 'คลิกเพื่อย่อรวมไม้ BUY / HDG / RC'}</title>
+                        <rect x={0} y={TOP_PAD - 10} width={W} height={Math.max(12, Y_BUY - TOP_PAD)} fill="transparent" />
+                        {buyDisplayRows.map((r, idx) => {
                             const y = Y_BUY - 16 - idx * ROW_STEP;
-                            const xEnd = CX + clampRatio(u, maxOrderMag) * HALF_SPAN;
+                            const xEnd = CX + clampRatio(r.u, activeOrderScale) * HALF_SPAN;
                             return (
                                 <g key={`b-ord-${idx}`}>
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
@@ -353,21 +458,21 @@ export function PnlVectorVisualizer({
                                         y1={y}
                                         x2={xEnd}
                                         y2={y}
-                                        stroke={barColor}
-                                        strokeWidth={isHdg || isRc ? '4.8' : '4'}
+                                        stroke={r.barColor}
+                                        strokeWidth={r.highlight ? '4.8' : '4'}
                                         strokeLinecap="round"
-                                        opacity={isHdg || isRc ? '0.95' : '0.85'}
+                                        opacity={r.highlight ? '0.95' : '0.85'}
                                     />
-                                    <text x={6} y={y + 3} fontSize="8" fontWeight={isHdg || isRc ? 'bold' : 'normal'} fill={nameColor}>
-                                        {orderName} <tspan fill="#94a3b8">{Number(o.l || 0).toFixed(2)}</tspan>
+                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight ? 'bold' : 'normal'} fill={r.nameColor}>
+                                        {r.label} <tspan fill="#94a3b8">{r.lot.toFixed(2)}</tspan>
                                     </text>
-                                    <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={u >= 0 ? '#34d399' : '#fb7185'}>
-                                        {u >= 0 ? `+${u.toFixed(2)}` : u.toFixed(2)}
+                                    <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={r.u >= 0 ? '#34d399' : '#fb7185'}>
+                                        {r.u >= 0 ? `+${r.u.toFixed(2)}` : r.u.toFixed(2)}
                                     </text>
                                 </g>
                             );
-                        });
-                    })()}
+                        })}
+                    </g>
 
                     {/* Unified Center Core Block Frame (BUY ∑ + NET + SELL ∑) */}
                     <rect
@@ -385,24 +490,27 @@ export function PnlVectorVisualizer({
                     <line x1={buyX} y1={Y_BUY + 3} x2={buyX} y2={Y_NET} stroke="#22d3ee" strokeWidth="1" strokeDasharray="2 1.5" opacity="0.75" />
                     <line x1={sellX} y1={Y_SELL - 3} x2={sellX} y2={Y_NET} stroke="#fb923c" strokeWidth="1" strokeDasharray="2 1.5" opacity="0.75" />
 
-                    {/* BUY TOTAL (- Left | + Right) */}
-                    <line x1={CX - HALF_SPAN} y1={Y_BUY} x2={CX + HALF_SPAN} y2={Y_BUY} stroke="#1e293b" strokeWidth="5.5" strokeLinecap="round" />
-                    <line
-                        x1={CX}
-                        y1={Y_BUY}
-                        x2={buyX}
-                        y2={Y_BUY}
-                        stroke={buySum >= 0 ? '#22d3ee' : '#f43f5e'}
-                        strokeWidth="5.5"
-                        strokeLinecap="round"
-                    />
-                    <circle cx={buyX} cy={Y_BUY} r="3.5" fill={buySum >= 0 ? '#22d3ee' : '#f43f5e'} stroke="#050811" strokeWidth="1" />
-                    <text x={8} y={Y_BUY + 2.8} fontSize="8" fontWeight="bold" fill="#22d3ee">
-                        BUY ∑
-                    </text>
-                    <text x={W - 8} y={Y_BUY + 2.8} textAnchor="end" fontSize="8" fontWeight="bold" fill={buySum >= 0 ? '#34d399' : '#fb7185'}>
-                        {buySum >= 0 ? `+${buySum.toFixed(2)}` : buySum.toFixed(2)}
-                    </text>
+                    {/* BUY TOTAL (- Left | + Right) - Clickable to collapse/expand BUY stack */}
+                    <g onClick={() => setBuyCollapsed((prev) => !prev)} className="cursor-pointer">
+                        <rect x={4} y={Y_BUY - 6} width={W - 8} height={11} fill="transparent" />
+                        <line x1={CX - HALF_SPAN} y1={Y_BUY} x2={CX + HALF_SPAN} y2={Y_BUY} stroke="#1e293b" strokeWidth="5.5" strokeLinecap="round" />
+                        <line
+                            x1={CX}
+                            y1={Y_BUY}
+                            x2={buyX}
+                            y2={Y_BUY}
+                            stroke={buySum >= 0 ? '#22d3ee' : '#f43f5e'}
+                            strokeWidth="5.5"
+                            strokeLinecap="round"
+                        />
+                        <circle cx={buyX} cy={Y_BUY} r="3.5" fill={buySum >= 0 ? '#22d3ee' : '#f43f5e'} stroke="#050811" strokeWidth="1" />
+                        <text x={8} y={Y_BUY + 2.8} fontSize="8" fontWeight="bold" fill="#22d3ee">
+                            BUY ∑ {buyCollapsed ? '▸' : '▾'}
+                        </text>
+                        <text x={W - 8} y={Y_BUY + 2.8} textAnchor="end" fontSize="8" fontWeight="bold" fill={buySum >= 0 ? '#34d399' : '#fb7185'}>
+                            {buySum >= 0 ? `+${buySum.toFixed(2)}` : buySum.toFixed(2)}
+                        </text>
+                    </g>
 
                     {/* NET TOTAL IN THE MIDDLE (Ultra-tight 11px spacing) */}
                     <line x1={CX - HALF_SPAN} y1={Y_NET} x2={CX + HALF_SPAN} y2={Y_NET} stroke="#1e293b" strokeWidth="6.5" strokeLinecap="round" />
@@ -424,38 +532,38 @@ export function PnlVectorVisualizer({
                         {netSum >= 0 ? `+${netSum.toFixed(2)}` : netSum.toFixed(2)}
                     </text>
 
-                    {/* SELL TOTAL (+ Left | - Right, mirrored) */}
-                    <line x1={CX - HALF_SPAN} y1={Y_SELL} x2={CX + HALF_SPAN} y2={Y_SELL} stroke="#1e293b" strokeWidth="5.5" strokeLinecap="round" />
-                    <line
-                        x1={CX}
-                        y1={Y_SELL}
-                        x2={sellX}
-                        y2={Y_SELL}
-                        stroke={sellSum >= 0 ? '#10b981' : '#fb923c'}
-                        strokeWidth="5.5"
-                        strokeLinecap="round"
-                    />
-                    <circle cx={sellX} cy={Y_SELL} r="3.5" fill={sellSum >= 0 ? '#10b981' : '#fb923c'} stroke="#050811" strokeWidth="1" />
-                    <text x={8} y={Y_SELL + 2.8} fontSize="8" fontWeight="bold" fill="#fb923c">
-                        SELL ∑
-                    </text>
-                    <text x={W - 8} y={Y_SELL + 2.8} textAnchor="end" fontSize="8" fontWeight="bold" fill={sellSum >= 0 ? '#34d399' : '#fb7185'}>
-                        {sellSum >= 0 ? `+${sellSum.toFixed(2)}` : sellSum.toFixed(2)}
-                    </text>
+                    {/* SELL TOTAL (+ Left | - Right, mirrored) - Clickable to collapse/expand SELL stack */}
+                    <g onClick={() => setSellCollapsed((prev) => !prev)} className="cursor-pointer">
+                        <rect x={4} y={Y_SELL - 5} width={W - 8} height={11} fill="transparent" />
+                        <line x1={CX - HALF_SPAN} y1={Y_SELL} x2={CX + HALF_SPAN} y2={Y_SELL} stroke="#1e293b" strokeWidth="5.5" strokeLinecap="round" />
+                        <line
+                            x1={CX}
+                            y1={Y_SELL}
+                            x2={sellX}
+                            y2={Y_SELL}
+                            stroke={sellSum >= 0 ? '#10b981' : '#fb923c'}
+                            strokeWidth="5.5"
+                            strokeLinecap="round"
+                        />
+                        <circle cx={sellX} cy={Y_SELL} r="3.5" fill={sellSum >= 0 ? '#10b981' : '#fb923c'} stroke="#050811" strokeWidth="1" />
+                        <text x={8} y={Y_SELL + 2.8} fontSize="8" fontWeight="bold" fill="#fb923c">
+                            SELL ∑ {sellCollapsed ? '▸' : '▾'}
+                        </text>
+                        <text x={W - 8} y={Y_SELL + 2.8} textAnchor="end" fontSize="8" fontWeight="bold" fill={sellSum >= 0 ? '#34d399' : '#fb7185'}>
+                            {sellSum >= 0 ? `+${sellSum.toFixed(2)}` : sellSum.toFixed(2)}
+                        </text>
+                    </g>
 
-                    {/* Individual SELL Orders stacked DOWNWARD below SELL TOTAL (sorted by price descending) */}
-                    {(() => {
-                        let gridIdx = 0;
-                        return sellOrders.map((o, idx) => {
-                            const u = o.u ?? 0;
-                            const isHdg = Boolean((o as any).h);
-                            const isRc = Boolean((o as any).x) && !isHdg;
-                            if (!isHdg && !isRc) gridIdx++;
-                            const orderName = isHdg ? 'HDG S' : isRc ? 'RC S' : `S${gridIdx}`;
-                            const nameColor = isHdg ? '#e879f9' : isRc ? '#fbbf24' : '#fb923c';
-                            const barColor = isHdg ? '#c084fc' : isRc ? '#f59e0b' : u >= 0 ? '#10b981' : '#fb923c';
+                    {/* Individual SELL Orders stacked DOWNWARD below SELL TOTAL (click to toggle summary) */}
+                    <g
+                        onClick={() => setSellCollapsed((prev) => !prev)}
+                        className="cursor-pointer"
+                    >
+                        <title>{sellCollapsed ? 'คลิกเพื่อกางดูไม้ SELL รายตัว' : 'คลิกเพื่อย่อรวมไม้ SELL / HDG / RC'}</title>
+                        <rect x={0} y={SELL_STACK_START - 8} width={W} height={Math.max(12, sellStackCount * ROW_STEP + 10)} fill="transparent" />
+                        {sellDisplayRows.map((r, idx) => {
                             const y = SELL_STACK_START + idx * ROW_STEP;
-                            const xEnd = CX - clampRatio(u, maxOrderMag) * HALF_SPAN;
+                            const xEnd = CX - clampRatio(r.u, activeOrderScale) * HALF_SPAN;
                             return (
                                 <g key={`s-ord-${idx}`}>
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
@@ -464,21 +572,21 @@ export function PnlVectorVisualizer({
                                         y1={y}
                                         x2={xEnd}
                                         y2={y}
-                                        stroke={barColor}
-                                        strokeWidth={isHdg || isRc ? '4.8' : '4'}
+                                        stroke={r.barColor}
+                                        strokeWidth={r.highlight ? '4.8' : '4'}
                                         strokeLinecap="round"
-                                        opacity={isHdg || isRc ? '0.95' : '0.85'}
+                                        opacity={r.highlight ? '0.95' : '0.85'}
                                     />
-                                    <text x={6} y={y + 3} fontSize="8" fontWeight={isHdg || isRc ? 'bold' : 'normal'} fill={nameColor}>
-                                        {orderName} <tspan fill="#94a3b8">{Number(o.l || 0).toFixed(2)}</tspan>
+                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight ? 'bold' : 'normal'} fill={r.nameColor}>
+                                        {r.label} <tspan fill="#94a3b8">{r.lot.toFixed(2)}</tspan>
                                     </text>
-                                    <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={u >= 0 ? '#34d399' : '#fb7185'}>
-                                        {u >= 0 ? `+${u.toFixed(2)}` : u.toFixed(2)}
+                                    <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={r.u >= 0 ? '#34d399' : '#fb7185'}>
+                                        {r.u >= 0 ? `+${r.u.toFixed(2)}` : r.u.toFixed(2)}
                                     </text>
                                 </g>
                             );
-                        });
-                    })()}
+                        })}
+                    </g>
 
                     {/* Floating Live Market Price Line overlaid at true relative price position */}
                     {bidY !== null && (
