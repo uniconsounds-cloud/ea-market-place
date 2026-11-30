@@ -57,6 +57,10 @@ interface SmartTacticalOverviewProps {
     isOnline?: boolean;
     isWaitingFreshData?: boolean;
     lastPing?: string;
+    hedgeActive?: boolean;
+    hedgeSide?: string;
+    hedgeLot?: number;
+    hedgeEntryPx?: number;
 }
 
 const MIN_VU_SLOTS = 30;
@@ -86,6 +90,10 @@ export default function SmartTacticalOverview({
     isOnline = true,
     isWaitingFreshData = false,
     lastPing,
+    hedgeActive = false,
+    hedgeSide = 'NONE',
+    hedgeLot = 0,
+    hedgeEntryPx = 0,
 }: SmartTacticalOverviewProps) {
     const safeCap = Math.max(1, Math.min(20, cap || 7));
     const isBuyFrozen = protectionFrozen && frozenSide === 'BUY';
@@ -1385,7 +1393,21 @@ export default function SmartTacticalOverview({
                             const bidPct = activeBid > 0 ? pctOf(activeBid) : 50;
                             const tpPct = activeEstTp > 0 ? pctOf(activeEstTp) : null;
                             const slPct = !isReplaying && spark.estSl > 0 && freezeStopLoss < 0 ? pctOf(spark.estSl) : null;
-                            const rcPct = !isReplaying && (isBuyFrozen || isSellFrozen) && spark.rcPrice > 0 ? pctOf(spark.rcPrice) : null;
+                            const rcWaitingAtNow = Boolean(
+                                !isReplaying &&
+                                    (isBuyFrozen || isSellFrozen) &&
+                                    voteCouncil?.reached_trigger &&
+                                    spark.rcEntryPx <= 0
+                            );
+                            const rcPct =
+                                !isReplaying && !rcWaitingAtNow && (isBuyFrozen || isSellFrozen) && spark.rcPrice > 0
+                                    ? pctOf(spark.rcPrice)
+                                    : null;
+                            const orderHedge = (chart?.orders || []).find((o: any) => o.h && o.p > 0);
+                            const activeHedgePx = hedgeActive ? (hedgeEntryPx > 0 ? hedgeEntryPx : orderHedge?.p ?? 0) : 0;
+                            const estHedgePx = !hedgeActive ? Number((chart as any)?.est_hedge_price || 0) : 0;
+                            const hdgLinePx = activeHedgePx > 0 ? activeHedgePx : estHedgePx;
+                            const hdgPct = !isReplaying && hdgLinePx > 0 ? pctOf(hdgLinePx) : null;
                             const replayHitPhase = closeReplay && closeReplay.progress >= 0.72
                                 ? (closeReplay.progress - 0.72) / 0.28
                                 : 0;
@@ -1492,6 +1514,20 @@ export default function SmartTacticalOverview({
                                             vectorEffect="non-scaling-stroke"
                                             opacity="0.75"
                                         />
+
+                                        {/* Active / Planned Hedge (HDG) Line */}
+                                        {hdgPct !== null && (
+                                            <line
+                                                x1="0"
+                                                y1={hdgPct}
+                                                x2="220"
+                                                y2={hdgPct}
+                                                stroke="#d946ef"
+                                                strokeWidth={activeHedgePx > 0 ? '1.2' : '0.9'}
+                                                strokeDasharray={activeHedgePx > 0 ? undefined : '3 2'}
+                                                vectorEffect="non-scaling-stroke"
+                                            />
+                                        )}
 
                                         {/* Full Price Polyline */}
                                         {activeCloses.length > 1 && (
@@ -1663,12 +1699,21 @@ export default function SmartTacticalOverview({
                                                         });
                                                     }
                                                 }
-                                                const hedgePx = Number((chart as any)?.est_hedge_price || 0);
-                                                if (hedgePx > 0) {
+                                                if (activeHedgePx > 0) {
+                                                    const hSide = hedgeSide !== 'NONE' ? hedgeSide : orderHedge?.t === 'B' ? 'BUY' : 'SELL';
+                                                    const hLot = (hedgeLot > 0 ? hedgeLot : orderHedge?.l ?? 0).toFixed(2);
+                                                    strategyLines.push({
+                                                        key: 'strat-hedge-active',
+                                                        label: `HDG ${hSide} ${hLot}`,
+                                                        price: activeHedgePx,
+                                                        lineCls: 'border-fuchsia-400',
+                                                        pillCls: 'border-fuchsia-400/90 bg-fuchsia-500/30 text-fuchsia-100',
+                                                    });
+                                                } else if (estHedgePx > 0) {
                                                     strategyLines.push({
                                                         key: 'strat-hedge',
                                                         label: 'Hedge',
-                                                        price: hedgePx,
+                                                        price: estHedgePx,
                                                         lineCls: 'border-fuchsia-400/90',
                                                         pillCls: 'border-fuchsia-400/75 bg-fuchsia-500/25 text-fuchsia-200',
                                                     });
@@ -1828,7 +1873,23 @@ export default function SmartTacticalOverview({
                                             </div>
                                         )}
 
-                                        {/* Current Price (Now) Label (sitting on top of Now line) + Trend Direction Triangle (2x) & 5 Level Dots */}
+                                        {/* Hedge (HDG) Label (sitting on top of HDG line, or just below if pinned at top edge) */}
+                                        {hdgPct !== null && (
+                                            <div
+                                                style={{ top: `${hdgPct}%` }}
+                                                className={`absolute left-0.5 ${
+                                                    hdgPct <= 14 ? 'translate-y-[1px]' : '-translate-y-full pb-[1px]'
+                                                }`}
+                                            >
+                                                <span className="font-mono text-[8px] sm:text-[9px] font-extrabold text-fuchsia-300 leading-none bg-[#030710]/90 px-0.5 rounded block">
+                                                    {activeHedgePx > 0
+                                                        ? `HDG ${hedgeSide !== 'NONE' ? hedgeSide : orderHedge?.t === 'B' ? 'B' : 'S'} ${(hedgeLot > 0 ? hedgeLot : orderHedge?.l ?? 0).toFixed(2)}`
+                                                        : 'HDG'}
+                                                </span>
+                                            </div>
+                                        )}
+
+                                        {/* Current Price (Now) Label + Trend Dots + Inline RC Vote when price passed trigger */}
                                         <div
                                             style={{ top: `${bidPct}%` }}
                                             className="absolute left-0.5 -translate-y-full pb-[1px] flex items-center gap-1"
@@ -1871,6 +1932,47 @@ export default function SmartTacticalOverview({
                                                                 }`}
                                                             />
                                                         ))}
+                                                    </div>
+                                                </div>
+                                            )}
+                                            {rcWaitingAtNow && (
+                                                <div
+                                                    title="เลยจุด Trigger แล้ว • รอผล Vote เพื่อเข้าไม้ Rescue ที่ราคาปัจจุบัน"
+                                                    className="flex items-center gap-0.5 bg-[#030710]/85 px-0.5 rounded"
+                                                >
+                                                    <span className="font-mono text-[8px] sm:text-[9px] font-extrabold text-amber-300 leading-none animate-pulse">
+                                                        RC
+                                                    </span>
+                                                    <div className="flex items-center gap-0.5">
+                                                        {rcSignals.map((sig, idx) => {
+                                                            const vote = sig?.vote || 'WAIT';
+                                                            const isYes = vote === 'YES';
+                                                            const isNo = vote === 'NO';
+                                                            return (
+                                                                <span
+                                                                    key={`now-rc-sig-${idx}`}
+                                                                    className={`w-[7.5px] h-[7.5px] rounded-full border flex items-center justify-center shadow-sm ${
+                                                                        isYes
+                                                                            ? 'bg-emerald-500/90 border-emerald-300 text-white shadow-[0_0_4px_rgba(16,185,129,0.7)]'
+                                                                            : isNo
+                                                                            ? 'bg-rose-500/90 border-rose-300 text-white shadow-[0_0_4px_rgba(244,63,94,0.6)]'
+                                                                            : 'bg-slate-700/90 border-slate-500 text-slate-300'
+                                                                    }`}
+                                                                >
+                                                                    {isYes ? (
+                                                                        <svg viewBox="0 0 10 10" className="w-[5px] h-[5px]">
+                                                                            <path d="M2 5.2 L4.2 7.4 L8.2 2.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                                                                        </svg>
+                                                                    ) : isNo ? (
+                                                                        <svg viewBox="0 0 10 10" className="w-[5px] h-[5px]">
+                                                                            <path d="M2.5 2.5 L7.5 7.5 M7.5 2.5 L2.5 7.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                                                                        </svg>
+                                                                    ) : (
+                                                                        <span className="w-[2.5px] h-[2.5px] rounded-full bg-current" />
+                                                                    )}
+                                                                </span>
+                                                            );
+                                                        })}
                                                     </div>
                                                 </div>
                                             )}
@@ -2189,19 +2291,32 @@ export default function SmartTacticalOverview({
                     </div>
                 </div>
 
-                {/* 4. Total Lots (Same number size as TP/SL + 2 stacked horizontal bars for Buy & Sell Lots) */}
-                <div className="flex flex-col justify-center gap-0.5 border-l border-slate-800 pl-1 sm:pl-2 min-w-0">
-                    <div className="flex items-baseline justify-center gap-1 leading-tight">
-                        <span className="text-[8px] sm:text-[10px] text-slate-400 truncate">ลอต</span>
-                        <span className="text-xs sm:text-base font-extrabold text-sky-300 leading-tight tabular-nums">
-                            {metrics.totalLot.toFixed(2)}
-                        </span>
-                    </div>
-                    {(() => {
-                        const maxSideLot = Math.max(0.01, metrics.buyLot, metrics.sellLot);
-                        const buyLotPct = Math.min(100, Math.round((metrics.buyLot / maxSideLot) * 100));
-                        const sellLotPct = Math.min(100, Math.round((metrics.sellLot / maxSideLot) * 100));
-                        return (
+                {/* 4. Total Lots (Glowing Rose Border when Hedged with Equal Buy/Sell Lots) */}
+                {(() => {
+                    const isHedgeBalancedLot = Boolean(
+                        hedgeActive &&
+                            metrics.buyLot > 0 &&
+                            metrics.sellLot > 0 &&
+                            Math.abs(metrics.buyLot - metrics.sellLot) < 0.005
+                    );
+                    const maxSideLot = Math.max(0.01, metrics.buyLot, metrics.sellLot);
+                    const buyLotPct = Math.min(100, Math.round((metrics.buyLot / maxSideLot) * 100));
+                    const sellLotPct = Math.min(100, Math.round((metrics.sellLot / maxSideLot) * 100));
+
+                    return (
+                        <div
+                            className={`flex flex-col justify-center gap-0.5 min-w-0 transition-all ${
+                                isHedgeBalancedLot
+                                    ? 'rounded-md border border-rose-400/90 bg-rose-500/15 shadow-[0_0_12px_rgba(244,63,94,0.65)] px-1 py-0.5'
+                                    : 'border-l border-slate-800 pl-1 sm:pl-2'
+                            }`}
+                        >
+                            <div className="flex items-baseline justify-center gap-1 leading-tight">
+                                <span className="text-[8px] sm:text-[10px] text-slate-400 truncate">ลอต</span>
+                                <span className="text-xs sm:text-base font-extrabold text-sky-300 leading-tight tabular-nums">
+                                    {metrics.totalLot.toFixed(2)}
+                                </span>
+                            </div>
                             <div className="flex flex-col justify-center gap-0.5 w-full px-0.5">
                                 {/* Top Horizontal Line: Buy Lot */}
                                 <div className="flex items-center gap-1 w-full">
@@ -2228,9 +2343,9 @@ export default function SmartTacticalOverview({
                                     </span>
                                 </div>
                             </div>
-                        );
-                    })()}
-                </div>
+                        </div>
+                    );
+                })()}
 
                 {/* 5. Rightmost Box: 2 Horizontal PnL Lines (Top = Buy, Bottom = Sell, Continuous Left(-) / Right(+) on same line, centered with labels) */}
                 <div className="flex flex-col justify-center gap-1 border-l border-slate-800 pl-1 sm:pl-2 min-w-0 h-full">

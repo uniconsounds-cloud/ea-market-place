@@ -47,6 +47,10 @@ interface SmartVortexChartProps {
     balance?: number;
     cyclePnl?: number;
     chart: SmartChartData | null | undefined;
+    hedgeActive?: boolean;
+    hedgeSide?: string;
+    hedgeLot?: number;
+    hedgeEntryPx?: number;
 }
 
 export function SmartVortexChart({
@@ -66,6 +70,10 @@ export function SmartVortexChart({
     balance = 0,
     cyclePnl = 0,
     chart,
+    hedgeActive = false,
+    hedgeSide = 'NONE',
+    hedgeLot = 0,
+    hedgeEntryPx = 0,
 }: SmartVortexChartProps) {
     const [showOrders, setShowOrders] = useState(true);
     const [showPending, setShowPending] = useState(false);
@@ -430,8 +438,19 @@ export function SmartVortexChart({
                     renderPriceLine(tpLevels.priceTp0, '#38bdf8', 'TP 0 (BE)', true, 1.2)}
                 {(chart.tp_dir === 'UP' || chart.tp_dir === 'DOWN') && chart.est_tp_price > 0 &&
                     renderPriceLine(chart.est_tp_price, '#22c55e', `TP (${targetProfit})`, false, 1.8)}
-                {chart.est_hedge_price && chart.est_hedge_price > 0 &&
-                    renderPriceLine(chart.est_hedge_price, '#a855f7', 'HEDGE LINE', false, 1.6)}
+                {(() => {
+                    const orderHedge = (chart.orders || []).find((o: any) => o.h && o.p > 0);
+                    const effHedgePx = hedgeEntryPx > 0 ? hedgeEntryPx : orderHedge ? orderHedge.p : 0;
+                    if (hedgeActive && effHedgePx > 0) {
+                        const sideTxt = hedgeSide !== 'NONE' ? hedgeSide : orderHedge?.t === 'B' ? 'BUY' : 'SELL';
+                        const lotTxt = (hedgeLot > 0 ? hedgeLot : orderHedge?.l ?? 0).toFixed(2);
+                        return renderPriceLine(effHedgePx, '#d946ef', `HEDGE ${sideTxt} ${lotTxt}`, false, 1.8);
+                    }
+                    if (chart.est_hedge_price && chart.est_hedge_price > 0) {
+                        return renderPriceLine(chart.est_hedge_price, '#a855f7', 'HEDGE LINE', false, 1.6);
+                    }
+                    return null;
+                })()}
                 {renderPriceLine(liveBid, '#e2e8f0', 'BID', true, 1.0)}
 
                 {/* X-Axis Time Labels */}

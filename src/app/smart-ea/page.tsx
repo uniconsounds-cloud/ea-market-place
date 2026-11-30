@@ -1776,6 +1776,10 @@ function SmartEACockpitContent() {
                         isOnline={isOnline}
                         isWaitingFreshData={isWaitingFreshData}
                         lastPing={eaState?.last_ping}
+                        hedgeActive={Boolean(eaState?.hedge_active)}
+                        hedgeSide={eaState?.hedge_side || 'NONE'}
+                        hedgeLot={Number(eaState?.hedge_lot || 0)}
+                        hedgeEntryPx={Number(eaState?.hedge_entry_px || 0)}
                     />
 
                     {/* Always-Visible Compact Rectangular Card: Freeze Status + Vote Council (Expandable on Click) */}
@@ -2588,6 +2592,10 @@ function SmartEACockpitContent() {
                             balance={balanceVal}
                             cyclePnl={eaState?.cycle_pnl || 0}
                             chart={eaState?.chart}
+                            hedgeActive={Boolean(eaState?.hedge_active)}
+                            hedgeSide={eaState?.hedge_side || 'NONE'}
+                            hedgeLot={Number(eaState?.hedge_lot || 0)}
+                            hedgeEntryPx={Number(eaState?.hedge_entry_px || 0)}
                         />
 
                         {/* Model A: Unified PnL Stack Vector Axis */}
