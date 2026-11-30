@@ -2623,6 +2623,15 @@ function SmartEACockpitContent() {
                                     `สั่งตัดคู่ ${oppLabel} (${cutLot.toFixed(2)} lot) คู่กับ Hedge (เหลือ Hedge ${remHdgLot.toFixed(2)} lot)`
                                 );
                             }}
+                            onTrimHedge={(trimLot, hdgLabel, remHdgLot) => {
+                                sendCommand(
+                                    {
+                                        hedge_action: 'CLOSE_HEDGE_PARTIAL',
+                                        hedge_action_lot: trimLot,
+                                    },
+                                    `สั่งตัดไม้ ${hdgLabel} จำนวน ${trimLot.toFixed(2)} lot (เหลือ ${remHdgLot.toFixed(2)} lot)`
+                                );
+                            }}
                         />
 
                         {/* Cycle History Bar moved to the very bottom */}

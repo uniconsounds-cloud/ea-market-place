@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +27,7 @@ interface PnlVectorVisualizerProps {
     sending?: boolean;
     isPendingAck?: boolean;
     onCutHedgePair?: (ticket: number, cutLot: number, oppLabel: string, remHdgLot: number) => void;
+    onTrimHedge?: (trimLot: number, hdgLabel: string, remHdgLot: number) => void;
 }
 
 export function PnlVectorVisualizer({
@@ -41,6 +42,7 @@ export function PnlVectorVisualizer({
     sending = false,
     isPendingAck = false,
     onCutHedgePair,
+    onTrimHedge,
 }: PnlVectorVisualizerProps) {
     const [bidOffset, setBidOffset] = useState(0);
     const [modelAExpanded, setModelAExpanded] = useState(false);
@@ -61,6 +63,23 @@ export function PnlVectorVisualizer({
         netPairPnl: number;
     } | null>(null);
     const [pendingCutTicket, setPendingCutTicket] = useState<number | null>(null);
+    const [hedgeActionMode, setHedgeActionMode] = useState<'pair' | 'free'>('pair');
+    const [freeTrimLot, setFreeTrimLot] = useState<number | null>(null);
+    const [isDraggingHdg, setIsDraggingHdg] = useState(false);
+    const svgRef = useRef<SVGSVGElement | null>(null);
+    const [confirmFreeTrim, setConfirmFreeTrim] = useState<{
+        hdgSide: 'B' | 'S';
+        hdgLabel: string;
+        hdgLot: number;
+        hdgPnl: number;
+        trimLot: number;
+        remHdgLot: number;
+        cutPnl: number;
+        remPnl: number;
+        afterBuyLot: number;
+        afterSellLot: number;
+        afterNetLot: number;
+    } | null>(null);
     const [marketOpen, setMarketOpen] = useState<boolean>(() => isGoldMarketOpen());
     const digits = chart?.digits ?? 2;
     const rawBid = chart?.bid ?? 0;
@@ -213,9 +232,58 @@ export function PnlVectorVisualizer({
         };
     }, [chart, data.buyOrders, data.sellOrders]);
 
+    // Active Hedge summary for Free Hedge Trim mode (available whenever any Hedge order is open)
+    const activeHedgeInfo = useMemo(() => {
+        if (!chart) return null;
+        const allOrders = (chart?.orders || []).filter((o) => o.t === 'B' || o.t === 'S') as Array<{
+            tk?: number;
+            t: 'B' | 'S';
+            p: number;
+            l: number;
+            u?: number;
+            h?: boolean;
+        }>;
+        const hedges = allOrders.filter((o) => Boolean(o.h) && Number(o.l || 0) > 0);
+        if (hedges.length === 0) return null;
+        const primary = [...hedges].sort((a, b) => (b.u ?? 0) - (a.u ?? 0))[0];
+        const totalHdgLot = hedges
+            .filter((o) => o.t === primary.t)
+            .reduce((acc, o) => acc + Number(o.l || 0), 0);
+        const totalHdgPnl = hedges
+            .filter((o) => o.t === primary.t)
+            .reduce((acc, o) => acc + (o.u ?? 0), 0);
+        return {
+            hdgSide: primary.t,
+            hdgLabel: `HDG ${primary.t}`,
+            hdgTicket: Number(primary.tk || 0),
+            hdgLot: Math.round(totalHdgLot * 100) / 100,
+            hdgPnl: totalHdgPnl,
+        };
+    }, [chart]);
+
+    useEffect(() => {
+        if (!activeHedgeInfo) {
+            setFreeTrimLot(null);
+            return;
+        }
+        setFreeTrimLot((prev) => {
+            if (prev === null || prev > activeHedgeInfo.hdgLot || prev < 0.01) {
+                return Math.max(0.01, Math.round(activeHedgeInfo.hdgLot * 0.5 * 100) / 100);
+            }
+            return prev;
+        });
+    }, [activeHedgeInfo?.hdgLot]);
+
+    const effectiveHedgeMode: 'pair' | 'free' = cutMatchOpportunity ? hedgeActionMode : 'free';
+
     useEffect(() => {
         if (pendingCutTicket === null) return;
-        if (!cutMatchOpportunity || cutMatchOpportunity.oppTicket !== pendingCutTicket) {
+        if (pendingCutTicket === -1) {
+            if (!activeHedgeInfo) {
+                setPendingCutTicket(null);
+                return;
+            }
+        } else if (!cutMatchOpportunity || cutMatchOpportunity.oppTicket !== pendingCutTicket) {
             setPendingCutTicket(null);
             return;
         }
@@ -223,12 +291,13 @@ export function PnlVectorVisualizer({
             setPendingCutTicket(null);
         }, 25000);
         return () => clearTimeout(timer);
-    }, [pendingCutTicket, cutMatchOpportunity]);
+    }, [pendingCutTicket, cutMatchOpportunity, activeHedgeInfo]);
 
     const isCutInProgress = Boolean(
         sending ||
             isPendingAck ||
-            (pendingCutTicket !== null && cutMatchOpportunity?.oppTicket === pendingCutTicket)
+            (pendingCutTicket !== null &&
+                (pendingCutTicket === -1 || cutMatchOpportunity?.oppTicket === pendingCutTicket))
     );
 
     if (!chart) return null;
@@ -269,10 +338,14 @@ export function PnlVectorVisualizer({
                     ? '#10b981'
                     : '#fb923c';
                 const isHdgRow = Boolean(
-                    cutMatchOpportunity && isHdg && side === cutMatchOpportunity.hdgSide
+                    activeHedgeInfo && isHdg && side === activeHedgeInfo.hdgSide
                 );
                 const isTargetOppRow = Boolean(
-                    cutMatchOpportunity && !isHdg && !isRc && label === cutMatchOpportunity.oppLabel
+                    effectiveHedgeMode === 'pair' &&
+                        cutMatchOpportunity &&
+                        !isHdg &&
+                        !isRc &&
+                        label === cutMatchOpportunity.oppLabel
                 );
                 return {
                     label,
@@ -315,7 +388,7 @@ export function PnlVectorVisualizer({
                 barColor: side === 'B' ? (groups.grid.u >= 0 ? '#22d3ee' : '#f43f5e') : groups.grid.u >= 0 ? '#10b981' : '#fb923c',
                 highlight: true,
                 isHdgRow: false,
-                isTargetOppRow: Boolean(cutMatchOpportunity && side !== cutMatchOpportunity.hdgSide),
+                isTargetOppRow: Boolean(effectiveHedgeMode === 'pair' && cutMatchOpportunity && side !== cutMatchOpportunity.hdgSide),
             });
         }
         if (groups.hdg.count > 0) {
@@ -328,7 +401,7 @@ export function PnlVectorVisualizer({
                 nameColor: '#e879f9',
                 barColor: '#c084fc',
                 highlight: true,
-                isHdgRow: Boolean(cutMatchOpportunity && side === cutMatchOpportunity.hdgSide),
+                isHdgRow: Boolean(activeHedgeInfo && side === activeHedgeInfo.hdgSide),
                 isTargetOppRow: false,
             });
         }
@@ -362,12 +435,12 @@ export function PnlVectorVisualizer({
     const CX = W / 2;
     const HALF_SPAN = 140;
     const ROW_STEP = 15;
-    const CALLOUT_H = 34;
+    const CALLOUT_H = 44;
 
     const buyHdgIdx = buyDisplayRows.findIndex((r) => r.isHdgRow);
     const sellHdgIdx = sellDisplayRows.findIndex((r) => r.isHdgRow);
-    const buyExtraH = cutMatchOpportunity && buyHdgIdx >= 0 ? CALLOUT_H : 0;
-    const sellExtraH = cutMatchOpportunity && sellHdgIdx >= 0 ? CALLOUT_H : 0;
+    const buyExtraH = activeHedgeInfo && buyHdgIdx >= 0 ? CALLOUT_H : 0;
+    const sellExtraH = activeHedgeInfo && sellHdgIdx >= 0 ? CALLOUT_H : 0;
 
     const buyStackCount = buyDisplayRows.length;
     const sellStackCount = sellDisplayRows.length;
@@ -390,7 +463,7 @@ export function PnlVectorVisualizer({
     const clampRatio = (v: number, scale: number) => Math.max(-1, Math.min(1, v / scale));
 
     const cutGuide = (() => {
-        if (!cutMatchOpportunity) return null;
+        if (effectiveHedgeMode !== 'pair' || !cutMatchOpportunity) return null;
         const isBuyHdg = cutMatchOpportunity.hdgSide === 'B';
         const hdgY = isBuyHdg
             ? buyHdgIdx >= 0
@@ -428,6 +501,78 @@ export function PnlVectorVisualizer({
             remLotText: `${cutMatchOpportunity.remHdgLot.toFixed(2)}`,
         };
     })();
+
+    const freeTrimGuide = (() => {
+        if (!activeHedgeInfo || effectiveHedgeMode !== 'free') return null;
+        const isBuyHdg = activeHedgeInfo.hdgSide === 'B';
+        const hdgY = isBuyHdg
+            ? buyHdgIdx >= 0
+                ? getBuyRowY(buyHdgIdx)
+                : null
+            : sellHdgIdx >= 0
+            ? getSellRowY(sellHdgIdx)
+            : null;
+        if (hdgY === null) return null;
+
+        const hdgLot = activeHedgeInfo.hdgLot;
+        const trimLot = Math.max(0.01, Math.min(hdgLot, Math.round((freeTrimLot ?? hdgLot * 0.5) * 100) / 100));
+        const remLot = Math.max(0, Math.round((hdgLot - trimLot) * 100) / 100);
+        const ratio = hdgLot > 0 ? trimLot / hdgLot : 0.5;
+
+        const rawTipX = isBuyHdg
+            ? CX + clampRatio(activeHedgeInfo.hdgPnl, activeOrderScale) * HALF_SPAN
+            : CX - clampRatio(activeHedgeInfo.hdgPnl, activeOrderScale) * HALF_SPAN;
+
+        // Ensure a minimum track span so the drag handle is always easy to grab even near 0 PnL
+        const rawSpan = Math.abs(rawTipX - CX);
+        const dirSign = rawTipX !== CX ? (rawTipX > CX ? 1 : -1) : isBuyHdg ? 1 : -1;
+        const trackEndX = rawSpan >= 36 ? rawTipX : CX + dirSign * 48;
+        const handleX = CX + (trackEndX - CX) * ratio;
+
+        const cutMidX = (CX + handleX) / 2;
+        const remSpan = Math.abs(trackEndX - handleX);
+        const remMidX = remSpan >= 24 ? (handleX + trackEndX) / 2 : handleX + dirSign * 14;
+
+        const cutPnl = hdgLot > 0 ? activeHedgeInfo.hdgPnl * ratio : 0;
+        const remPnl = activeHedgeInfo.hdgPnl - cutPnl;
+        const afterBuyLot = isBuyHdg ? Math.max(0, buyLot - trimLot) : buyLot;
+        const afterSellLot = !isBuyHdg ? Math.max(0, sellLot - trimLot) : sellLot;
+        const afterNetLot = afterBuyLot - afterSellLot;
+
+        return {
+            isBuyHdg,
+            hdgY,
+            rawTipX,
+            trackEndX,
+            handleX,
+            dirSign,
+            cutMidX,
+            remMidX,
+            hdgLot,
+            trimLot,
+            remLot,
+            cutPnl,
+            remPnl,
+            afterBuyLot,
+            afterSellLot,
+            afterNetLot,
+        };
+    })();
+
+    const updateFreeTrimFromClientX = (clientX: number) => {
+        if (!freeTrimGuide || !svgRef.current) return;
+        const rect = svgRef.current.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const svgX = ((clientX - rect.left) / rect.width) * W;
+        const span = freeTrimGuide.trackEndX - CX;
+        if (Math.abs(span) < 1) return;
+        const rawRatio = Math.max(0.01, Math.min(1, (svgX - CX) / span));
+        const nextLot = Math.max(
+            0.01,
+            Math.min(freeTrimGuide.hdgLot, Math.round(freeTrimGuide.hdgLot * rawRatio * 100) / 100)
+        );
+        setFreeTrimLot(nextLot);
+    };
 
     const buyX = CX + clampRatio(buySum, maxMag) * HALF_SPAN;
     const sellX = CX - clampRatio(sellSum, maxMag) * HALF_SPAN;
@@ -615,7 +760,169 @@ export function PnlVectorVisualizer({
 
             {modelAExpanded && (
                 <div className="px-2.5 pb-2.5 sm:px-3 sm:pb-3 pt-1 border-t border-cyan-500/15">
-                <svg viewBox={`0 0 ${W} ${H_MODEL_A}`} className="w-full h-auto font-mono select-none">
+                {(() => {
+                    const renderHedgeCallout = (cy: number) => {
+                        if (!activeHedgeInfo) return null;
+                        const hasPair = Boolean(cutMatchOpportunity);
+                        const isPair = effectiveHedgeMode === 'pair' && cutMatchOpportunity;
+                        return (
+                            <g onClick={(e) => e.stopPropagation()} className={isCutInProgress ? 'animate-pulse' : undefined}>
+                                <rect
+                                    x={4}
+                                    y={cy}
+                                    width={W - 8}
+                                    height={36}
+                                    rx={5}
+                                    fill={isCutInProgress ? 'rgba(180, 83, 9, 0.28)' : 'rgba(88, 28, 135, 0.34)'}
+                                    stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.65)' : 'rgba(192, 132, 252, 0.55)'}
+                                    strokeWidth="1"
+                                />
+                                {/* Top row: Mode switch (if pair available) + quick step controls in Free mode */}
+                                {hasPair && (
+                                    <g>
+                                        <g
+                                            className="cursor-pointer"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setHedgeActionMode('pair');
+                                            }}
+                                        >
+                                            <rect
+                                                x={10}
+                                                y={cy + 3}
+                                                width={42}
+                                                height={11}
+                                                rx={3}
+                                                fill={isPair ? '#a855f7' : 'rgba(30, 41, 59, 0.85)'}
+                                            />
+                                            <text x={31} y={cy + 10.5} textAnchor="middle" fontSize="6.4" fontWeight="bold" fill={isPair ? '#ffffff' : '#94a3b8'}>
+                                                ตัดคู่
+                                            </text>
+                                        </g>
+                                        <g
+                                            className="cursor-pointer"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setHedgeActionMode('free');
+                                            }}
+                                        >
+                                            <rect
+                                                x={55}
+                                                y={cy + 3}
+                                                width={50}
+                                                height={11}
+                                                rx={3}
+                                                fill={!isPair ? '#a855f7' : 'rgba(30, 41, 59, 0.85)'}
+                                            />
+                                            <text x={80} y={cy + 10.5} textAnchor="middle" fontSize="6.4" fontWeight="bold" fill={!isPair ? '#ffffff' : '#94a3b8'}>
+                                                ตัดอิสระ
+                                            </text>
+                                        </g>
+                                    </g>
+                                )}
+
+                                {isPair && cutMatchOpportunity ? (
+                                    <>
+                                        <text x={hasPair ? 112 : 11} y={cy + 11} fontSize="7.2" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
+                                            {isCutInProgress
+                                                ? `กำลังดำเนินการตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L)...`
+                                                : `ตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG ${cutMatchOpportunity.remHdgLot.toFixed(2)}L`}
+                                        </text>
+                                        <text x={11} y={cy + 27} fontSize="7" fill="#cbd5e1">
+                                            {isCutInProgress
+                                                ? 'รอ EA ปิดออเดอร์และซิงค์สถานะ...'
+                                                : `ผลลัพธ์สุทธิ: ${cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}${cutMatchOpportunity.netPairPnl.toFixed(1)} ${currency}`}
+                                        </text>
+                                        <g
+                                            className={isCutInProgress ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (isCutInProgress) return;
+                                                setConfirmCutPair(cutMatchOpportunity);
+                                            }}
+                                        >
+                                            <rect x={W - 94} y={cy + 14} width={84} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
+                                            <text x={W - 52} y={cy + 25.5} textAnchor="middle" fontSize="7.2" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
+                                                {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัดคู่'}
+                                            </text>
+                                        </g>
+                                    </>
+                                ) : freeTrimGuide ? (
+                                    <>
+                                        {/* Quick lot adjust pills */}
+                                        {[
+                                            { lbl: '-0.01', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round((freeTrimGuide.trimLot - 0.01) * 100) / 100)), x: hasPair ? 112 : 10, w: 28 },
+                                            { lbl: '+0.01', onClick: () => setFreeTrimLot(Math.min(freeTrimGuide.hdgLot, Math.round((freeTrimGuide.trimLot + 0.01) * 100) / 100)), x: hasPair ? 143 : 41, w: 28 },
+                                            { lbl: '25%', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round(freeTrimGuide.hdgLot * 0.25 * 100) / 100)), x: hasPair ? 174 : 72, w: 24 },
+                                            { lbl: '50%', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round(freeTrimGuide.hdgLot * 0.5 * 100) / 100)), x: hasPair ? 201 : 99, w: 24 },
+                                            { lbl: '100%', onClick: () => setFreeTrimLot(freeTrimGuide.hdgLot), x: hasPair ? 228 : 126, w: 28 },
+                                        ].map((btn) => (
+                                            <g
+                                                key={btn.lbl}
+                                                className="cursor-pointer"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (!isCutInProgress) btn.onClick();
+                                                }}
+                                            >
+                                                <rect x={btn.x} y={cy + 3} width={btn.w} height={11} rx={3} fill="rgba(30, 41, 59, 0.9)" stroke="rgba(148,163,184,0.3)" strokeWidth="0.6" />
+                                                <text x={btn.x + btn.w / 2} y={cy + 10.5} textAnchor="middle" fontSize="6.2" fill="#e2e8f0">
+                                                    {btn.lbl}
+                                                </text>
+                                            </g>
+                                        ))}
+                                        <text x={11} y={cy + 22.5} fontSize="6.9" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
+                                            {isCutInProgress
+                                                ? `กำลังดำเนินการตัด ${activeHedgeInfo.hdgLabel} (${freeTrimGuide.trimLot.toFixed(2)}L)...`
+                                                : `ตัด ${freeTrimGuide.trimLot.toFixed(2)}L • เหลือ HDG ${freeTrimGuide.remLot.toFixed(2)}L | B:${freeTrimGuide.afterBuyLot.toFixed(2)} S:${freeTrimGuide.afterSellLot.toFixed(2)} (Net ${freeTrimGuide.afterNetLot >= 0 ? '+' : ''}${freeTrimGuide.afterNetLot.toFixed(2)})`}
+                                        </text>
+                                        <text x={11} y={cy + 32} fontSize="6.7" fill="#cbd5e1">
+                                            {isCutInProgress
+                                                ? 'รอ EA ปิดออเดอร์และซิงค์สถานะ...'
+                                                : `รับรู้ HDG: ${freeTrimGuide.cutPnl >= 0 ? '+' : ''}${freeTrimGuide.cutPnl.toFixed(1)} • คงเหลือ HDG: ${freeTrimGuide.remPnl >= 0 ? '+' : ''}${freeTrimGuide.remPnl.toFixed(1)} ${currency}`}
+                                        </text>
+                                        <g
+                                            className={isCutInProgress ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (isCutInProgress) return;
+                                                setConfirmFreeTrim({
+                                                    hdgSide: activeHedgeInfo.hdgSide,
+                                                    hdgLabel: activeHedgeInfo.hdgLabel,
+                                                    hdgLot: freeTrimGuide.hdgLot,
+                                                    hdgPnl: activeHedgeInfo.hdgPnl,
+                                                    trimLot: freeTrimGuide.trimLot,
+                                                    remHdgLot: freeTrimGuide.remLot,
+                                                    cutPnl: freeTrimGuide.cutPnl,
+                                                    remPnl: freeTrimGuide.remPnl,
+                                                    afterBuyLot: freeTrimGuide.afterBuyLot,
+                                                    afterSellLot: freeTrimGuide.afterSellLot,
+                                                    afterNetLot: freeTrimGuide.afterNetLot,
+                                                });
+                                            }}
+                                        >
+                                            <rect x={W - 96} y={cy + 14} width={86} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
+                                            <text x={W - 53} y={cy + 25.5} textAnchor="middle" fontSize="7" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
+                                                {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัด Hedge'}
+                                            </text>
+                                        </g>
+                                    </>
+                                ) : null}
+                            </g>
+                        );
+                    };
+                    return (
+                <svg
+                    ref={svgRef}
+                    viewBox={`0 0 ${W} ${H_MODEL_A}`}
+                    className="w-full h-auto font-mono select-none touch-none"
+                    onPointerMove={(e) => {
+                        if (!isDraggingHdg) return;
+                        updateFreeTrimFromClientX(e.clientX);
+                    }}
+                    onPointerUp={() => setIsDraggingHdg(false)}
+                    onPointerLeave={() => setIsDraggingHdg(false)}
+                >
                     {/* Center Zero Axis */}
                     <line x1={CX} y1={16} x2={CX} y2={H_MODEL_A - 8} stroke="#334155" strokeWidth="1.2" strokeDasharray="3 3" />
                     <text x={CX} y={11} textAnchor="middle" fontSize="8.5" fill="#64748b">
@@ -639,11 +946,59 @@ export function PnlVectorVisualizer({
                             const y = getBuyRowY(idx);
                             const xEnd = CX + clampRatio(r.u, activeOrderScale) * HALF_SPAN;
                             const showSplitHedge = Boolean(r.isHdgRow && cutGuide && cutMatchOpportunity?.hdgSide === 'B');
+                            const showFreeHedge = Boolean(r.isHdgRow && freeTrimGuide && freeTrimGuide.isBuyHdg);
                             const pulseOpp = Boolean(r.isTargetOppRow && cutGuide);
                             return (
                                 <g key={`b-ord-${idx}`}>
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
-                                    {showSplitHedge && cutGuide ? (
+                                    {showFreeHedge && freeTrimGuide ? (
+                                        <>
+                                            {Math.abs(freeTrimGuide.trackEndX - CX) > Math.abs(xEnd - CX) && (
+                                                <line x1={CX} y1={y} x2={freeTrimGuide.trackEndX} y2={y} stroke="rgba(168,85,247,0.22)" strokeWidth="4" strokeLinecap="round" />
+                                            )}
+                                            <line
+                                                x1={freeTrimGuide.handleX}
+                                                y1={y}
+                                                x2={freeTrimGuide.trackEndX}
+                                                y2={y}
+                                                stroke="#a855f7"
+                                                strokeWidth="4.8"
+                                                strokeLinecap="round"
+                                                opacity="0.92"
+                                            />
+                                            <line
+                                                x1={CX}
+                                                y1={y}
+                                                x2={freeTrimGuide.handleX}
+                                                y2={y}
+                                                stroke="#e879f9"
+                                                strokeWidth="5"
+                                                strokeLinecap="round"
+                                                className="animate-pulse"
+                                                style={{ animationDuration: '1.5s' }}
+                                            />
+                                            <text x={freeTrimGuide.cutMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#f5d0fe">
+                                                {freeTrimGuide.trimLot.toFixed(2)}
+                                            </text>
+                                            <text x={freeTrimGuide.remMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#c4b5fd">
+                                                {freeTrimGuide.remLot.toFixed(2)}
+                                            </text>
+                                            <circle
+                                                cx={freeTrimGuide.handleX}
+                                                cy={y}
+                                                r="4.6"
+                                                fill="#ffffff"
+                                                stroke="#a855f7"
+                                                strokeWidth="1.8"
+                                                className="cursor-ew-resize"
+                                                onPointerDown={(e) => {
+                                                    e.stopPropagation();
+                                                    setIsDraggingHdg(true);
+                                                    updateFreeTrimFromClientX(e.clientX);
+                                                }}
+                                            />
+                                        </>
+                                    ) : showSplitHedge && cutGuide ? (
                                         <>
                                             {/* Steady surplus segment (remaining after cut) */}
                                             <line
@@ -706,46 +1061,7 @@ export function PnlVectorVisualizer({
                                 </g>
                             );
                         })}
-                        {cutMatchOpportunity && buyHdgIdx >= 0 && (() => {
-                            const cy = getBuyRowY(buyHdgIdx) + 7;
-                            return (
-                                <g onClick={(e) => e.stopPropagation()} className={isCutInProgress ? 'animate-pulse' : undefined}>
-                                    <rect
-                                        x={4}
-                                        y={cy}
-                                        width={W - 8}
-                                        height={26}
-                                        rx={5}
-                                        fill={isCutInProgress ? 'rgba(180, 83, 9, 0.28)' : 'rgba(88, 28, 135, 0.34)'}
-                                        stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.65)' : 'rgba(192, 132, 252, 0.55)'}
-                                        strokeWidth="1"
-                                    />
-                                    <text x={11} y={cy + 11} fontSize="7.4" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
-                                        {isCutInProgress
-                                            ? `กำลังดำเนินการตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L)...`
-                                            : `ตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG ${cutMatchOpportunity.remHdgLot.toFixed(2)}L`}
-                                    </text>
-                                    <text x={11} y={cy + 21} fontSize="7" fill="#cbd5e1">
-                                        {isCutInProgress
-                                            ? 'รอ EA ปิดออเดอร์และซิงค์สถานะ...'
-                                            : `ผลลัพธ์สุทธิ: ${cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}${cutMatchOpportunity.netPairPnl.toFixed(1)} ${currency}`}
-                                    </text>
-                                    <g
-                                        className={isCutInProgress ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            if (isCutInProgress) return;
-                                            setConfirmCutPair(cutMatchOpportunity);
-                                        }}
-                                    >
-                                        <rect x={W - 92} y={cy + 4} width={82} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
-                                        <text x={W - 51} y={cy + 15.5} textAnchor="middle" fontSize="7.3" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
-                                            {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัดคู่'}
-                                        </text>
-                                    </g>
-                                </g>
-                            );
-                        })()}
+                        {activeHedgeInfo && buyHdgIdx >= 0 && renderHedgeCallout(getBuyRowY(buyHdgIdx) + 7)}
                     </g>
 
                     {/* Unified Center Core Block Frame (BUY ∑ + NET + SELL ∑) */}
@@ -839,11 +1155,59 @@ export function PnlVectorVisualizer({
                             const y = getSellRowY(idx);
                             const xEnd = CX - clampRatio(r.u, activeOrderScale) * HALF_SPAN;
                             const showSplitHedge = Boolean(r.isHdgRow && cutGuide && cutMatchOpportunity?.hdgSide === 'S');
+                            const showFreeHedge = Boolean(r.isHdgRow && freeTrimGuide && !freeTrimGuide.isBuyHdg);
                             const pulseOpp = Boolean(r.isTargetOppRow && cutGuide);
                             return (
                                 <g key={`s-ord-${idx}`}>
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
-                                    {showSplitHedge && cutGuide ? (
+                                    {showFreeHedge && freeTrimGuide ? (
+                                        <>
+                                            {Math.abs(freeTrimGuide.trackEndX - CX) > Math.abs(xEnd - CX) && (
+                                                <line x1={CX} y1={y} x2={freeTrimGuide.trackEndX} y2={y} stroke="rgba(168,85,247,0.22)" strokeWidth="4" strokeLinecap="round" />
+                                            )}
+                                            <line
+                                                x1={freeTrimGuide.handleX}
+                                                y1={y}
+                                                x2={freeTrimGuide.trackEndX}
+                                                y2={y}
+                                                stroke="#a855f7"
+                                                strokeWidth="4.8"
+                                                strokeLinecap="round"
+                                                opacity="0.92"
+                                            />
+                                            <line
+                                                x1={CX}
+                                                y1={y}
+                                                x2={freeTrimGuide.handleX}
+                                                y2={y}
+                                                stroke="#e879f9"
+                                                strokeWidth="5"
+                                                strokeLinecap="round"
+                                                className="animate-pulse"
+                                                style={{ animationDuration: '1.5s' }}
+                                            />
+                                            <text x={freeTrimGuide.cutMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#f5d0fe">
+                                                {freeTrimGuide.trimLot.toFixed(2)}
+                                            </text>
+                                            <text x={freeTrimGuide.remMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#c4b5fd">
+                                                {freeTrimGuide.remLot.toFixed(2)}
+                                            </text>
+                                            <circle
+                                                cx={freeTrimGuide.handleX}
+                                                cy={y}
+                                                r="4.6"
+                                                fill="#ffffff"
+                                                stroke="#a855f7"
+                                                strokeWidth="1.8"
+                                                className="cursor-ew-resize"
+                                                onPointerDown={(e) => {
+                                                    e.stopPropagation();
+                                                    setIsDraggingHdg(true);
+                                                    updateFreeTrimFromClientX(e.clientX);
+                                                }}
+                                            />
+                                        </>
+                                    ) : showSplitHedge && cutGuide ? (
                                         <>
                                             {/* Steady surplus segment (remaining after cut) */}
                                             <line
@@ -906,46 +1270,7 @@ export function PnlVectorVisualizer({
                                 </g>
                             );
                         })}
-                        {cutMatchOpportunity && sellHdgIdx >= 0 && (() => {
-                            const cy = getSellRowY(sellHdgIdx) + 7;
-                            return (
-                                <g onClick={(e) => e.stopPropagation()} className={isCutInProgress ? 'animate-pulse' : undefined}>
-                                    <rect
-                                        x={4}
-                                        y={cy}
-                                        width={W - 8}
-                                        height={26}
-                                        rx={5}
-                                        fill={isCutInProgress ? 'rgba(180, 83, 9, 0.28)' : 'rgba(88, 28, 135, 0.34)'}
-                                        stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.65)' : 'rgba(192, 132, 252, 0.55)'}
-                                        strokeWidth="1"
-                                    />
-                                    <text x={11} y={cy + 11} fontSize="7.4" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
-                                        {isCutInProgress
-                                            ? `กำลังดำเนินการตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L)...`
-                                            : `ตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG ${cutMatchOpportunity.remHdgLot.toFixed(2)}L`}
-                                    </text>
-                                    <text x={11} y={cy + 21} fontSize="7" fill="#cbd5e1">
-                                        {isCutInProgress
-                                            ? 'รอ EA ปิดออเดอร์และซิงค์สถานะ...'
-                                            : `ผลลัพธ์สุทธิ: ${cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}${cutMatchOpportunity.netPairPnl.toFixed(1)} ${currency}`}
-                                    </text>
-                                    <g
-                                        className={isCutInProgress ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            if (isCutInProgress) return;
-                                            setConfirmCutPair(cutMatchOpportunity);
-                                        }}
-                                    >
-                                        <rect x={W - 92} y={cy + 4} width={82} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
-                                        <text x={W - 51} y={cy + 15.5} textAnchor="middle" fontSize="7.3" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
-                                            {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัดคู่'}
-                                        </text>
-                                    </g>
-                                </g>
-                            );
-                        })()}
+                        {activeHedgeInfo && sellHdgIdx >= 0 && renderHedgeCallout(getSellRowY(sellHdgIdx) + 7)}
                     </g>
 
                     {/* Thin vertical white projection line from target order tip to Hedge bar */}
@@ -1006,6 +1331,8 @@ export function PnlVectorVisualizer({
                         {oppositeSign ? 'CENTER NET = DIFF SPAN' : 'CENTER NET = COMBINED SPAN'}
                     </text>
                 </svg>
+                    );
+                })()}
                 </div>
             )}
 
@@ -1084,6 +1411,86 @@ export function PnlVectorVisualizer({
                             >
                                 <Scissors className="w-3.5 h-3.5 mr-1" />
                                 ยืนยันตัดคู่
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                )}
+            </Dialog>
+
+            <Dialog open={Boolean(confirmFreeTrim)} onOpenChange={(open) => !open && setConfirmFreeTrim(null)}>
+                {confirmFreeTrim && (
+                    <DialogContent className="bg-[#060b16] border border-fuchsia-500/50 text-slate-100 max-w-sm w-[94vw] p-4 rounded-2xl shadow-[0_0_40px_rgba(168,85,247,0.22)]">
+                        <DialogHeader>
+                            <DialogTitle className="flex items-center gap-2 font-mono text-sm text-fuchsia-300">
+                                <Scissors className="w-4 h-4 shrink-0" />
+                                ยืนยันตัดไม้ {confirmFreeTrim.hdgLabel} แบบอิสระ
+                            </DialogTitle>
+                            <DialogDescription className="text-xs text-slate-300">
+                                ระบบจะปิดเฉพาะไม้ Hedge ตามจำนวนที่เลือกโดยไม่ตัดไม้ฝั่งตรงข้าม (ความสมดุล Net Lot จะเปลี่ยนตามลอตที่ตัด)
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-2.5 font-mono text-xs space-y-1.5">
+                            <div className="flex justify-between">
+                                <span className="text-slate-400">ตัดไม้ {confirmFreeTrim.hdgLabel}:</span>
+                                <span className="text-fuchsia-300 font-bold">
+                                    {confirmFreeTrim.trimLot.toFixed(2)}L / {confirmFreeTrim.hdgLot.toFixed(2)}L
+                                </span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-slate-400">เหลือ Hedge หลังตัด:</span>
+                                <span className="text-slate-100 font-bold">{confirmFreeTrim.remHdgLot.toFixed(2)} Lot</span>
+                            </div>
+                            <div className="border-t border-slate-800 pt-1.5 space-y-1">
+                                <div className="flex justify-between">
+                                    <span className="text-slate-400">ลอตพอร์ตหลังตัด:</span>
+                                    <span className="text-cyan-300 font-bold">
+                                        B {confirmFreeTrim.afterBuyLot.toFixed(2)} / S {confirmFreeTrim.afterSellLot.toFixed(2)} (Net {confirmFreeTrim.afterNetLot >= 0 ? '+' : ''}{confirmFreeTrim.afterNetLot.toFixed(2)})
+                                    </span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-400">รับรู้ PnL ส่วนที่ตัด:</span>
+                                    <span className={`font-bold ${confirmFreeTrim.cutPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                        {confirmFreeTrim.cutPnl >= 0 ? '+' : ''}{confirmFreeTrim.cutPnl.toFixed(2)} {currency}
+                                    </span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-400">PnL Hedge ที่เหลือ:</span>
+                                    <span className={`font-bold ${confirmFreeTrim.remPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                        {confirmFreeTrim.remPnl >= 0 ? '+' : ''}{confirmFreeTrim.remPnl.toFixed(2)} {currency}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        <DialogFooter className="flex-row gap-2 sm:justify-end mt-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setConfirmFreeTrim(null)}
+                                className="flex-1 sm:flex-none border-slate-700 text-slate-300 text-xs"
+                            >
+                                ยกเลิก
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={isCutInProgress || !onTrimHedge}
+                                onClick={() => {
+                                    if (isCutInProgress) return;
+                                    setPendingCutTicket(-1);
+                                    if (onTrimHedge) {
+                                        onTrimHedge(
+                                            confirmFreeTrim.trimLot,
+                                            confirmFreeTrim.hdgLabel,
+                                            confirmFreeTrim.remHdgLot
+                                        );
+                                    }
+                                    setConfirmFreeTrim(null);
+                                }}
+                                className="flex-1 sm:flex-none bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-bold text-xs"
+                            >
+                                <Scissors className="w-3.5 h-3.5 mr-1" />
+                                ยืนยันตัด Hedge
                             </Button>
                         </DialogFooter>
                     </DialogContent>
