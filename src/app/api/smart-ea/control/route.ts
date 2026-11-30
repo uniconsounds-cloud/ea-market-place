@@ -317,6 +317,8 @@ export async function POST(req: Request) {
             hedge_action_lot: body.hedge_action_lot !== undefined ? Number(body.hedge_action_lot) : 0,
             hedge_action_ticket: body.hedge_action_ticket !== undefined ? Number(body.hedge_action_ticket) : 0,
             hedge_close_match: body.hedge_close_match !== undefined ? Boolean(body.hedge_close_match) : false,
+            hedge_unwind_dir: body.hedge_unwind_dir !== undefined ? String(body.hedge_unwind_dir) : '',
+            hedge_booster_lot: body.hedge_booster_lot !== undefined ? Number(body.hedge_booster_lot) : 0,
             enable_hedge_trailing: body.enable_hedge_trailing !== undefined ? Boolean(body.enable_hedge_trailing) : (prevCmd.enable_hedge_trailing ?? true),
             hedge_trail_start_pts: body.hedge_trail_start_pts !== undefined ? Number(body.hedge_trail_start_pts) : (prevCmd.hedge_trail_start_pts ?? 300),
             hedge_trail_step_pts: body.hedge_trail_step_pts !== undefined ? Number(body.hedge_trail_step_pts) : (prevCmd.hedge_trail_step_pts ?? 150),

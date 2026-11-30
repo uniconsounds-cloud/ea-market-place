@@ -2421,6 +2421,8 @@ function SmartEACockpitContent() {
                                 : (eaState?.active_config?.pause_after_hedge ?? true)
                         }
                         chart={eaState?.chart}
+                        trendDir={eaState?.vote_council?.trend_council?.direction || 'NONE'}
+                        trendStrength={eaState?.vote_council?.trend_council?.yes_w ?? 0}
                         sending={sending}
                         isPendingAck={isPendingAck}
                         onUpdateSettings={(enable, ddPct, pauseAfter) => {

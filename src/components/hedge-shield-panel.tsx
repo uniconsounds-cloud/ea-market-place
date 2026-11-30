@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Shield, Lock, Unlock, Scissors, Play, CheckCircle2, AlertTriangle, ChevronDown, RefreshCw, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { Shield, Lock, Unlock, Scissors, Play, CheckCircle2, AlertTriangle, ChevronDown, RefreshCw, SlidersHorizontal, RotateCcw, TrendingUp, TrendingDown, Compass } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -26,7 +26,21 @@ type ConfirmHedgeState =
     | { kind: 'CLOSE_HEDGE_PCT'; pct: number; estLot: number; estPnl: number }
     | { kind: 'CLOSE_HEDGE_LOT'; lot: number; estPnl: number }
     | { kind: 'CUT_WORST'; order: ExtendedOrderItem | null; matchHedge: boolean }
-    | { kind: 'CUT_TICKET'; order: ExtendedOrderItem; matchHedge: boolean };
+    | { kind: 'CUT_TICKET'; order: ExtendedOrderItem; matchHedge: boolean }
+    | {
+          kind: 'DIRECTIONAL_UNWIND';
+          dir: 'BUY' | 'SELL';
+          trimLot: number;
+          boosterLot: number;
+          newNetLot: number;
+          newTp: number;
+          enableSl: boolean;
+          newSl: number;
+          tpPts: number | null;
+          tpPrice: number;
+          slPts: number | null;
+          slPrice: number;
+      };
 
 interface HedgeShieldPanelProps {
     currency: string;
@@ -43,6 +57,8 @@ interface HedgeShieldPanelProps {
     hedgeDdPercent: number;
     pauseAfterHedge: boolean;
     chart?: SmartChartData | null;
+    trendDir?: string;
+    trendStrength?: number;
     sending?: boolean;
     isPendingAck?: boolean;
     onUpdateSettings: (enable: boolean, ddPct: number, pauseAfter: boolean) => void;
@@ -64,6 +80,8 @@ export default function HedgeShieldPanel({
     hedgeDdPercent,
     pauseAfterHedge,
     chart,
+    trendDir = 'NONE',
+    trendStrength = 0,
     sending = false,
     isPendingAck = false,
     onUpdateSettings,
@@ -77,6 +95,27 @@ export default function HedgeShieldPanel({
     const [customLot, setCustomLot] = useState<string>('0.05');
     const [cutWithMatchHedge, setCutWithMatchHedge] = useState<boolean>(true);
     const [showOrderList, setShowOrderList] = useState<boolean>(false);
+
+    // Directional Unwind (Trim Opposite + Optional Booster + Negative TP / Optional SL)
+    const [unwindDir, setUnwindDir] = useState<'BUY' | 'SELL'>(trendDir === 'SELL' ? 'SELL' : 'BUY');
+    const [trimLotStr, setTrimLotStr] = useState<string>('0.00');
+    const [boosterLotStr, setBoosterLotStr] = useState<string>('0.00');
+    const [newTpStr, setNewTpStr] = useState<string>('-600');
+    const [enableSl, setEnableSl] = useState<boolean>(false);
+    const [newSlStr, setNewSlStr] = useState<string>('-3000');
+
+    useEffect(() => {
+        if (hedgeActive && cyclePnl < -100) {
+            const suggestedTp = Math.round((cyclePnl * 0.4) / 50) * 50;
+            setNewTpStr(String(Math.min(-100, suggestedTp)));
+            const suggestedSl = Math.round((cyclePnl - Math.max(600, balance * 0.05)) / 100) * 100;
+            setNewSlStr(String(suggestedSl));
+            if (hedgeLot > 0 && trimLotStr === '0.00') {
+                const half = Math.max(0.01, Math.round(hedgeLot * 0.5 * 100) / 100);
+                setTrimLotStr(half.toFixed(2));
+            }
+        }
+    }, [hedgeActive]);
 
     useEffect(() => {
         setDraftEnabled(enableAutoHedge);
@@ -104,6 +143,76 @@ export default function HedgeShieldPanel({
         );
         return [...list].sort((a, b) => (a.u ?? 0) - (b.u ?? 0));
     }, [chart?.orders]);
+
+    const directionalPreview = useMemo(() => {
+        const orders = (chart?.orders || []) as ExtendedOrderItem[];
+        let totalBuyLot = 0;
+        let totalSellLot = 0;
+        for (const o of orders) {
+            if (o.t === 'B') totalBuyLot += Number(o.l || 0);
+            else if (o.t === 'S') totalSellLot += Number(o.l || 0);
+        }
+        const oppositeLot = unwindDir === 'BUY' ? totalSellLot : totalBuyLot;
+        const rawTrim = Math.max(0, parseFloat(trimLotStr) || 0);
+        const trimLot = Math.min(oppositeLot, Math.round(rawTrim * 100) / 100);
+        const boosterLot = Math.max(0, Math.round((parseFloat(boosterLotStr) || 0) * 100) / 100);
+        const curNetSigned = totalBuyLot - totalSellLot;
+        const newNetSigned =
+            unwindDir === 'BUY'
+                ? curNetSigned + trimLot + boosterLot
+                : curNetSigned - trimLot - boosterLot;
+        const newNetAbs = Math.abs(newNetSigned);
+        const pointSize = Math.pow(10, -digits);
+        const newTp = parseFloat(newTpStr);
+        const validTp = Number.isFinite(newTp) ? newTp : -600;
+        const newSl = parseFloat(newSlStr);
+        const validSl = Number.isFinite(newSl) ? newSl : -3000;
+
+        // XAUUSD standard/cent: 1.00 lot = 1.00 account currency per point
+        const needForTp = validTp - cyclePnl;
+        const tpPts = newNetAbs > 0.004 ? Math.round(needForTp / newNetAbs) : null;
+        const tpPrice =
+            currentBid > 0 && tpPts !== null
+                ? newNetSigned >= 0
+                    ? currentBid + tpPts * pointSize
+                    : currentBid - tpPts * pointSize
+                : 0;
+
+        const slLossRoom = cyclePnl - validSl;
+        const slPts =
+            enableSl && newNetAbs > 0.004 && validSl < cyclePnl
+                ? Math.round(slLossRoom / newNetAbs)
+                : null;
+        const slPrice =
+            currentBid > 0 && slPts !== null
+                ? newNetSigned >= 0
+                    ? currentBid - slPts * pointSize
+                    : currentBid + slPts * pointSize
+                : 0;
+
+        // Recommended total net lot to hit validTp within ~400 pts
+        const targetDistPts = 400;
+        const neededTotalNet = needForTp > 0 ? needForTp / targetDistPts : 0;
+        const currentShift = Math.abs(newNetSigned) - boosterLot;
+        const recBooster = Math.max(0, Math.round(Math.max(0, neededTotalNet - currentShift) * 100) / 100);
+
+        return {
+            totalBuyLot,
+            totalSellLot,
+            oppositeLot,
+            trimLot,
+            boosterLot,
+            newNetSigned,
+            newNetAbs,
+            validTp,
+            validSl,
+            tpPts,
+            tpPrice,
+            slPts,
+            slPrice,
+            recBooster,
+        };
+    }, [chart?.orders, unwindDir, trimLotStr, boosterLotStr, newTpStr, enableSl, newSlStr, cyclePnl, currentBid, digits]);
 
     const fmtMoney = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} ${currency}`;
 
@@ -382,6 +491,237 @@ export default function HedgeShieldPanel({
                                 </div>
                             </div>
 
+                            {/* Method 0: Directional Unwind Card (Trim Opposite + Optional Booster + Custom TP/SL) */}
+                            <div className="rounded-lg border border-indigo-400/45 bg-gradient-to-b from-indigo-950/35 to-slate-950/85 p-2.5 space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-indigo-200">
+                                        <Compass className="w-3.5 h-3.5 text-indigo-400" />
+                                        เลือกทางปลด Hedge (ลดลอตฝั่งตรงข้าม / เพิ่มไม้เสริม + ตั้ง TP ใหม่)
+                                    </div>
+                                    {(trendDir === 'BUY' || trendDir === 'SELL') && trendStrength > 0 && (
+                                        <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${
+                                            trendDir === 'BUY'
+                                                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                                : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                                        }`}>
+                                            เทรนแนะนำ: {trendDir} ({trendStrength}/5)
+                                        </span>
+                                    )}
+                                </div>
+
+                                {/* 1. Choose Direction */}
+                                <div className="grid grid-cols-2 gap-1.5">
+                                    <button
+                                        type="button"
+                                        disabled={sending}
+                                        onClick={() => setUnwindDir('BUY')}
+                                        className={`h-8 rounded-lg border font-mono text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                                            unwindDir === 'BUY'
+                                                ? 'border-sky-400 bg-sky-500/25 text-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.2)]'
+                                                : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:border-slate-500'
+                                        }`}
+                                    >
+                                        <TrendingUp className="w-3.5 h-3.5" />
+                                        เลือกทาง BUY (ขึ้น)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={sending}
+                                        onClick={() => setUnwindDir('SELL')}
+                                        className={`h-8 rounded-lg border font-mono text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                                            unwindDir === 'SELL'
+                                                ? 'border-orange-400 bg-orange-500/25 text-orange-200 shadow-[0_0_10px_rgba(251,146,60,0.2)]'
+                                                : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:border-slate-500'
+                                        }`}
+                                    >
+                                        <TrendingDown className="w-3.5 h-3.5" />
+                                        เลือกทาง SELL (ลง)
+                                    </button>
+                                </div>
+
+                                {/* 2. Trim Opposite + Add Booster */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
+                                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
+                                        <div className="flex items-center justify-between text-slate-300">
+                                            <span>ลดลอตฝั่ง{unwindDir === 'BUY' ? 'SELL' : 'BUY'}:</span>
+                                            <span className="text-[10px] text-slate-400">มี {directionalPreview.oppositeLot.toFixed(2)}</span>
+                                        </div>
+                                        <div className="flex items-center gap-1">
+                                            <input
+                                                type="number"
+                                                step="0.01"
+                                                min="0"
+                                                max={directionalPreview.oppositeLot}
+                                                value={trimLotStr}
+                                                onChange={(e) => setTrimLotStr(e.target.value)}
+                                                className="h-7 w-full rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => setTrimLotStr((Math.round(directionalPreview.oppositeLot * 0.5 * 100) / 100).toFixed(2))}
+                                                className="h-7 px-2 rounded border border-slate-700 bg-slate-800 text-[10px] text-slate-300 hover:text-white shrink-0"
+                                            >
+                                                50%
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setTrimLotStr(directionalPreview.oppositeLot.toFixed(2))}
+                                                className="h-7 px-2 rounded border border-slate-700 bg-slate-800 text-[10px] text-slate-300 hover:text-white shrink-0"
+                                            >
+                                                100%
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
+                                        <div className="flex items-center justify-between text-slate-300">
+                                            <span>เพิ่มไม้เสริม {unwindDir}:</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setBoosterLotStr(directionalPreview.recBooster.toFixed(2))}
+                                                className="text-[10px] text-indigo-300 hover:text-indigo-200 underline"
+                                                title="แนะนำลอตเพิ่มเพื่อให้ถึง TP ใน ~400 จุด"
+                                            >
+                                                แนะนำ ({directionalPreview.recBooster.toFixed(2)})
+                                            </button>
+                                        </div>
+                                        <div className="flex items-center gap-1">
+                                            <input
+                                                type="number"
+                                                step="0.01"
+                                                min="0"
+                                                value={boosterLotStr}
+                                                onChange={(e) => setBoosterLotStr(e.target.value)}
+                                                className="h-7 w-full rounded border border-slate-700 bg-slate-950 px-2 text-xs text-slate-100"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => setBoosterLotStr('0.00')}
+                                                className="h-7 px-2 rounded border border-slate-700 bg-slate-800 text-[10px] text-slate-300 hover:text-white shrink-0"
+                                            >
+                                                0
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* 3. New TP & Optional SL */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
+                                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-1">
+                                        <div className="flex items-center justify-between text-slate-300">
+                                            <span>เป้า TP ใหม่ ({currency}):</span>
+                                            <span className="text-[10px] text-slate-400">ใส่ลบได้</span>
+                                        </div>
+                                        <input
+                                            type="number"
+                                            step="50"
+                                            value={newTpStr}
+                                            onChange={(e) => setNewTpStr(e.target.value)}
+                                            className="h-7 w-full rounded border border-slate-700 bg-slate-950 px-2 text-xs text-emerald-300 font-bold"
+                                        />
+                                    </div>
+
+                                    <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-1">
+                                        <div className="flex items-center justify-between text-slate-300">
+                                            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={enableSl}
+                                                    onChange={(e) => setEnableSl(e.target.checked)}
+                                                    className="rounded border-slate-600 bg-slate-950"
+                                                />
+                                                <span>ตั้ง SL กันพอร์ต ({currency})</span>
+                                            </label>
+                                        </div>
+                                        {enableSl ? (
+                                            <input
+                                                type="number"
+                                                step="100"
+                                                value={newSlStr}
+                                                onChange={(e) => setNewSlStr(e.target.value)}
+                                                className="h-7 w-full rounded border border-rose-500/40 bg-slate-950 px-2 text-xs text-rose-300 font-bold"
+                                            />
+                                        ) : (
+                                            <div className="h-7 flex items-center px-2 rounded border border-slate-800 bg-slate-950/60 text-[10px] text-slate-400">
+                                                ไม่ตั้ง SL — รอลุ้นต่อได้
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* 4. Live Calculation Preview */}
+                                <div className="rounded-lg border border-indigo-500/30 bg-slate-950/90 p-2 font-mono text-[10px] sm:text-[11px] space-y-1">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-slate-400">Net Lot ใหม่หลังปรับ:</span>
+                                        <span className={`font-bold ${
+                                            directionalPreview.newNetSigned > 0.004
+                                                ? 'text-sky-300'
+                                                : directionalPreview.newNetSigned < -0.004
+                                                ? 'text-orange-300'
+                                                : 'text-slate-400'
+                                        }`}>
+                                            {directionalPreview.newNetSigned > 0.004
+                                                ? `+${directionalPreview.newNetAbs.toFixed(2)} BUY`
+                                                : directionalPreview.newNetSigned < -0.004
+                                                ? `+${directionalPreview.newNetAbs.toFixed(2)} SELL`
+                                                : '0.00 (ยังสมดุล)'}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-slate-400">จุดปิด TP ({directionalPreview.validTp >= 0 ? '+' : ''}{directionalPreview.validTp}):</span>
+                                        <span className="font-bold text-emerald-300">
+                                            {directionalPreview.tpPts !== null && directionalPreview.tpPrice > 0
+                                                ? `@ ${directionalPreview.tpPrice.toFixed(digits)} (${directionalPreview.tpPts >= 0 ? '+' : ''}${directionalPreview.tpPts} จุด)`
+                                                : 'ต้องเพิ่ม Net Lot ก่อน'}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-slate-400">จุดชน SL:</span>
+                                        {!enableSl ? (
+                                            <span className="text-slate-400">ไม่ตั้ง SL (รอลุ้นต่อ)</span>
+                                        ) : directionalPreview.slPts !== null && directionalPreview.slPrice > 0 ? (
+                                            <span className={`font-bold ${directionalPreview.slPts < 250 ? 'text-rose-400' : 'text-amber-300'}`}>
+                                                @ {directionalPreview.slPrice.toFixed(digits)} (ทนได้ {directionalPreview.slPts} จุด)
+                                            </span>
+                                        ) : (
+                                            <span className="text-rose-400">ค่า SL ต้องต่ำกว่า PnL ปัจจุบัน</span>
+                                        )}
+                                    </div>
+                                    {enableSl && directionalPreview.slPts !== null && directionalPreview.slPts < 250 && (
+                                        <div className="text-[10px] text-rose-400 pt-0.5 flex items-center gap-1">
+                                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                                            ระยะทน SL แคบกว่า 250 จุด เสี่ยงโดนสวิงกิน SL เร็ว แนะนำลดลอตหรือขยาย SL ครับ
+                                        </div>
+                                    )}
+                                </div>
+
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={sending || (directionalPreview.trimLot <= 0 && directionalPreview.boosterLot <= 0)}
+                                    onClick={() =>
+                                        setConfirmAction({
+                                            kind: 'DIRECTIONAL_UNWIND',
+                                            dir: unwindDir,
+                                            trimLot: directionalPreview.trimLot,
+                                            boosterLot: directionalPreview.boosterLot,
+                                            newNetLot: directionalPreview.newNetSigned,
+                                            newTp: directionalPreview.validTp,
+                                            enableSl,
+                                            newSl: directionalPreview.validSl,
+                                            tpPts: directionalPreview.tpPts,
+                                            tpPrice: directionalPreview.tpPrice,
+                                            slPts: directionalPreview.slPts,
+                                            slPrice: directionalPreview.slPrice,
+                                        })
+                                    }
+                                    className="w-full h-8 font-bold text-xs bg-gradient-to-r from-indigo-500 to-cyan-500 text-slate-950 hover:opacity-95"
+                                >
+                                    <Compass className="w-3.5 h-3.5 mr-1.5" />
+                                    ยืนยันเลือกทาง {unwindDir} & ตั้ง TP ใหม่
+                                </Button>
+                            </div>
+
                             {/* Method A: Partial / Full Close Hedge */}
                             <div className="space-y-1.5">
                                 <div className="text-[11px] font-bold text-slate-200 flex items-center gap-1">
@@ -652,6 +992,8 @@ export default function HedgeShieldPanel({
                                         ? 'ยืนยันตัดไม้ที่ติดลบหนักที่สุด'
                                         : kind === 'CUT_TICKET'
                                         ? `ยืนยันตัดไม้ #${confirmAction.order.tk}`
+                                        : kind === 'DIRECTIONAL_UNWIND'
+                                        ? `ยืนยันเลือกทาง ${confirmAction.dir} ปลด Hedge`
                                         : 'ยืนยันสั่งล็อก Hedge ทันที'}
                                 </DialogTitle>
                                 <DialogDescription className="text-xs text-slate-300">
@@ -663,6 +1005,8 @@ export default function HedgeShieldPanel({
                                         ? 'ปิดทำกำไร/ลดขนาดไม้ Hedge บางส่วนหรือทั้งหมด (ความสมดุล Net Lot จะเปลี่ยนตาม Lot ที่ปิด)'
                                         : isCut
                                         ? 'ตัดปิดไม้ที่ติดลบออกจากกริดเพื่อลดภาระพอร์ต'
+                                        : kind === 'DIRECTIONAL_UNWIND'
+                                        ? `ระบบจะปรับพอร์ตให้วิ่งฝั่ง ${confirmAction.dir} (ลดฝั่งตรงข้าม ${confirmAction.trimLot.toFixed(2)} lot${confirmAction.boosterLot > 0 ? `, เพิ่มไม้ ${confirmAction.boosterLot.toFixed(2)} lot` : ''}) พร้อมตั้ง TP ใหม่ที่ ${confirmAction.newTp} ${currency}${confirmAction.enableSl ? ` และ SL ที่ ${confirmAction.newSl} ${currency}` : ' (ไม่ตั้ง SL)'}`
                                         : 'ระบบจะเปิดไม้ Hedge ทันทีเพื่อล็อก Net Lot ให้สมดุล (≈ 0) และหยุดความเสี่ยงชั่วคราว'}
                                 </DialogDescription>
                             </DialogHeader>
@@ -803,6 +1147,19 @@ export default function HedgeShieldPanel({
                                                     hedge_close_match: confirmAction.matchHedge,
                                                 },
                                                 `สั่งตัดไม้ #${confirmAction.order.tk} (${confirmAction.order.l.toFixed(2)} lot) แล้ว`
+                                            );
+                                        } else if (kind === 'DIRECTIONAL_UNWIND') {
+                                            onHedgeAction(
+                                                {
+                                                    hedge_action: 'DIRECTIONAL_UNWIND',
+                                                    hedge_unwind_dir: confirmAction.dir,
+                                                    hedge_action_lot: confirmAction.trimLot,
+                                                    hedge_booster_lot: confirmAction.boosterLot,
+                                                    target_profit: confirmAction.newTp,
+                                                    freeze_stop_loss: confirmAction.enableSl ? confirmAction.newSl : 0,
+                                                    exit_override_active: true,
+                                                },
+                                                `เลือกทาง ${confirmAction.dir} ปลด Hedge แล้ว (TP ใหม่: ${confirmAction.newTp} ${currency})`
                                             );
                                         }
                                         setConfirmAction(null);
