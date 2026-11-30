@@ -113,7 +113,7 @@ export default function HedgeShieldPanel({
                 isWaitingEa
                     ? 'border-amber-400/60 bg-amber-500/10 opacity-80 animate-pulse'
                     : hedgeActive
-                    ? 'border-amber-400/60 bg-amber-500/10'
+                    ? 'border-fuchsia-500/60 bg-fuchsia-500/10'
                     : hedgeCycleLocked
                     ? 'border-cyan-400/60 bg-cyan-500/10'
                     : 'border-slate-700/70 bg-slate-900/60'
@@ -128,7 +128,7 @@ export default function HedgeShieldPanel({
                     <Shield
                         className={`w-4 h-4 shrink-0 ${
                             hedgeActive
-                                ? 'text-amber-400'
+                                ? 'text-fuchsia-400'
                                 : hedgeCycleLocked
                                 ? 'text-cyan-400'
                                 : enableAutoHedge
@@ -141,7 +141,7 @@ export default function HedgeShieldPanel({
                         <span className="hidden sm:inline text-slate-400 font-normal ml-1">(เกราะกันพอร์ต DD)</span>
                     </span>
                     {hedgeActive ? (
-                        <Badge className="bg-amber-500/25 border border-amber-400/60 text-amber-200 font-mono text-[10px]">
+                        <Badge className="bg-fuchsia-500/25 border border-fuchsia-400/60 text-fuchsia-200 font-mono text-[10px]">
                             <Lock className="w-2.5 h-2.5 mr-1" />
                             HEDGED {hedgeSide} {hedgeLot.toFixed(2)} ({hedgePnl >= 0 ? '+' : ''}{hedgePnl.toFixed(1)})
                         </Badge>
@@ -354,7 +354,7 @@ export default function HedgeShieldPanel({
 
                     {/* 2. Active Hedge Unwind Panel (shown when Hedge is open) */}
                     {hedgeActive && (
-                        <div className="rounded-lg border border-amber-400/40 bg-slate-950/80 p-2.5 sm:p-3 space-y-3">
+                        <div className="rounded-lg border border-fuchsia-400/45 bg-slate-950/80 p-2.5 sm:p-3 space-y-3">
                             {/* Live Hedge Metrics */}
                             <div className="grid grid-cols-3 gap-2 text-center font-mono">
                                 <div className="rounded-lg bg-slate-900/90 border border-slate-800 p-1.5">

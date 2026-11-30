@@ -228,7 +228,21 @@ export default function SmartTacticalOverview({
         let sumBuyOrderPnl = 0;
         let sumSellOrderPnl = 0;
 
+        let hedgeBuyCount = 0;
+        let hedgeSellCount = 0;
+        let rcBuyCount = 0;
+        let rcSellCount = 0;
+
         for (const o of orders) {
+            const isH = Boolean((o as any).h);
+            const isX = Boolean((o as any).x);
+            if (isH) {
+                if (o.t === 'B') hedgeBuyCount++;
+                else if (o.t === 'S') hedgeSellCount++;
+            } else if (isX) {
+                if (o.t === 'B') rcBuyCount++;
+                else if (o.t === 'S') rcSellCount++;
+            }
             if (o.t === 'B') {
                 buyLot += o.l;
                 sumBuyOrderPnl += o.u ?? 0;
@@ -237,6 +251,14 @@ export default function SmartTacticalOverview({
                 sumSellOrderPnl += o.u ?? 0;
             }
         }
+        if (hedgeActive && hedgeBuyCount + hedgeSellCount === 0) {
+            if (hedgeSide === 'BUY') hedgeBuyCount = 1;
+            else if (hedgeSide === 'SELL') hedgeSellCount = 1;
+        }
+        if (voteCouncil?.mode === 'BET_ACTIVE' && rcBuyCount + rcSellCount === 0) {
+            if (voteCouncil.direction === 'BUY') rcBuyCount = 1;
+            else if (voteCouncil.direction === 'SELL') rcSellCount = 1;
+        }
         if (buyLot === 0 && openBuy > 0) {
             buyLot = openBuy * initialLot + ((openBuy * (openBuy - 1)) / 2) * lotIncrement;
         }
@@ -244,7 +266,7 @@ export default function SmartTacticalOverview({
             sellLot = openSell * initialLot + ((openSell * (openSell - 1)) / 2) * lotIncrement;
         }
         const totalLot = buyLot + sellLot;
-        const totalTrades = openBuy + openSell;
+        const totalTrades = openBuy + openSell + hedgeBuyCount + hedgeSellCount + rcBuyCount + rcSellCount;
 
         // Elapsed time since first open order of current round (in HH:MM, using MT5 server time)
         let roundElapsedLabel = '--:--';
@@ -346,13 +368,17 @@ export default function SmartTacticalOverview({
             buyPnl,
             sellPnl,
             totalTrades,
+            hedgeBuyCount,
+            hedgeSellCount,
+            rcBuyCount,
+            rcSellCount,
             roundElapsedLabel,
             todayProfit,
             activeSide,
             beTradeLevel,
             tpTradeLevel,
         };
-    }, [chart, openBuy, openSell, initialLot, lotIncrement, roundHistory, isBuyFrozen, isSellFrozen, spacingPoints, liveCyclePnl, targetProfit]);
+    }, [chart, openBuy, openSell, hedgeActive, hedgeSide, voteCouncil?.mode, voteCouncil?.direction, initialLot, lotIncrement, roundHistory, isBuyFrozen, isSellFrozen, spacingPoints, liveCyclePnl, targetProfit]);
 
     // =========================================================================
     // SECTION 1 & SECTION 2: Responsive-Density VU Geometry
@@ -432,13 +458,16 @@ export default function SmartTacticalOverview({
         return () => clearTimeout(timer);
     }, [animOpenSell, openSell]);
 
+    const totalAnimBuy = animOpenBuy + metrics.rcBuyCount + metrics.hedgeBuyCount;
+    const totalAnimSell = animOpenSell + metrics.rcSellCount + metrics.hedgeSellCount;
+
     // Clamped display slots for Section 2 (1..vuSlots)
     const clampedTpSlot =
         metrics.tpTradeLevel !== null ? Math.min(vuSlots, Math.max(1, metrics.tpTradeLevel)) : null;
     const clampedBeSlot =
         metrics.beTradeLevel !== null ? Math.min(vuSlots, Math.max(1, metrics.beTradeLevel)) : null;
-    const sec2BuyLabelSlot = animOpenBuy <= 0 ? 1 : Math.min(vuSlots, animOpenBuy + 1);
-    const sec2SellLabelSlot = animOpenSell <= 0 ? 1 : Math.min(vuSlots, animOpenSell + 1);
+    const sec2BuyLabelSlot = totalAnimBuy <= 0 ? 1 : Math.min(vuSlots, totalAnimBuy + 1);
+    const sec2SellLabelSlot = totalAnimSell <= 0 ? 1 : Math.min(vuSlots, totalAnimSell + 1);
 
     // Interactive Continuous-Zoom & Pan Price-Distance & PnL Ladder on Section 3 Chart
     const [ladderOpen, setLadderOpen] = useState(false);
@@ -931,10 +960,16 @@ export default function SmartTacticalOverview({
                                     ? closeReplay.openSellCount
                                     : 0
                                 : animOpenSell;
+                            const rcB = closeReplay ? 0 : metrics.rcBuyCount;
+                            const rcS = closeReplay ? 0 : metrics.rcSellCount;
+                            const hdgB = closeReplay ? 0 : metrics.hedgeBuyCount;
+                            const hdgS = closeReplay ? 0 : metrics.hedgeSellCount;
                             const maxBuySlots = sec1TopY;
                             const maxSellSlots = safeCap + 1 - sec1BotY;
                             const clampedOpenBuy = Math.min(maxBuySlots, vuBuyVal);
                             const clampedOpenSell = Math.min(maxSellSlots, vuSellVal);
+                            const clampedTotalBuy1 = Math.min(maxBuySlots, vuBuyVal + rcB + hdgB);
+                            const clampedTotalSell1 = Math.min(maxSellSlots, vuSellVal + rcS + hdgS);
 
                             return (
                                 <>
@@ -943,8 +978,12 @@ export default function SmartTacticalOverview({
                                         const sellIdx = safeCap + 1 - y; // 1..maxSell top-down
                                         const hasBuySlot = buyIdx >= 1;
                                         const hasSellSlot = sellIdx >= 1;
-                                        const buyLit = hasBuySlot && clampedOpenBuy >= buyIdx;
-                                        const sellLit = hasSellSlot && clampedOpenSell >= sellIdx;
+                                        const buyLit = hasBuySlot && clampedTotalBuy1 >= buyIdx;
+                                        const buyIsRc = buyLit && buyIdx > vuBuyVal && buyIdx <= vuBuyVal + rcB;
+                                        const buyIsHdg = buyLit && buyIdx > vuBuyVal + rcB;
+                                        const sellLit = hasSellSlot && clampedTotalSell1 >= sellIdx;
+                                        const sellIsRc = sellLit && sellIdx > vuSellVal && sellIdx <= vuSellVal + rcS;
+                                        const sellIsHdg = sellLit && sellIdx > vuSellVal + rcS;
                                         const isFreezeZone = y >= 1 && y <= safeCap;
                                         const isBuyLabelRow = y === 0;
                                         const isSellLabelRow = y === safeCap + 1;
@@ -955,13 +994,17 @@ export default function SmartTacticalOverview({
                                                 <div className="relative h-full flex items-center justify-center">
                                                     {isBuyLabelRow ? (
                                                         <span className="absolute top-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-sky-400 leading-none tabular-nums">
-                                                            {animOpenBuy}
+                                                            {totalAnimBuy}
                                                         </span>
                                                     ) : (
                                                         <div
                                                             className={`w-full h-full max-h-[5px] rounded-[1px] transition-all duration-150 ${
                                                                 !hasBuySlot
                                                                     ? 'bg-transparent'
+                                                                    : buyIsHdg
+                                                                    ? 'bg-fuchsia-500 shadow-[0_0_5px_rgba(217,70,239,0.85)]'
+                                                                    : buyIsRc
+                                                                    ? 'bg-yellow-400 shadow-[0_0_5px_rgba(250,204,21,0.85)]'
                                                                     : buyLit
                                                                     ? buyIdx <= safeCap
                                                                         ? 'bg-sky-600 shadow-[0_0_5px_rgba(2,132,199,0.7)]'
@@ -978,13 +1021,17 @@ export default function SmartTacticalOverview({
                                                 <div className="relative h-full flex items-center justify-center">
                                                     {isSellLabelRow ? (
                                                         <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-orange-400 leading-none tabular-nums">
-                                                            {animOpenSell}
+                                                            {totalAnimSell}
                                                         </span>
                                                     ) : (
                                                         <div
                                                             className={`w-full h-full max-h-[5px] rounded-[1px] transition-all duration-150 ${
                                                                 !hasSellSlot
                                                                     ? 'bg-transparent'
+                                                                    : sellIsHdg
+                                                                    ? 'bg-fuchsia-500 shadow-[0_0_5px_rgba(217,70,239,0.85)]'
+                                                                    : sellIsRc
+                                                                    ? 'bg-yellow-400 shadow-[0_0_5px_rgba(250,204,21,0.85)]'
                                                                     : sellLit
                                                                     ? sellIdx <= safeCap
                                                                         ? 'bg-orange-600 shadow-[0_0_5px_rgba(234,88,12,0.7)]'
@@ -1059,14 +1106,24 @@ export default function SmartTacticalOverview({
                                     ? closeReplay.openSellCount
                                     : 0
                                 : animOpenSell;
+                            const rcB2 = closeReplay ? 0 : metrics.rcBuyCount;
+                            const rcS2 = closeReplay ? 0 : metrics.rcSellCount;
+                            const hdgB2 = closeReplay ? 0 : metrics.hedgeBuyCount;
+                            const hdgS2 = closeReplay ? 0 : metrics.hedgeSellCount;
                             const clampedBuy2 = Math.min(vuSlots, vuBuyVal2);
                             const clampedSell2 = Math.min(vuSlots, vuSellVal2);
+                            const totalBuy2 = vuBuyVal2 + rcB2 + hdgB2;
+                            const totalSell2 = vuSellVal2 + rcS2 + hdgS2;
 
                             return (
                                 <>
                                     {sec2Levels.map((lv) => {
-                                        const buyLit = vuBuyVal2 >= lv;
-                                        const sellLit = vuSellVal2 >= lv;
+                                        const buyLit = totalBuy2 >= lv;
+                                        const buyIsRc = buyLit && lv > vuBuyVal2 && lv <= vuBuyVal2 + rcB2;
+                                        const buyIsHdg = buyLit && lv > vuBuyVal2 + rcB2;
+                                        const sellLit = totalSell2 >= lv;
+                                        const sellIsRc = sellLit && lv > vuSellVal2 && lv <= vuSellVal2 + rcS2;
+                                        const sellIsHdg = sellLit && lv > vuSellVal2 + rcS2;
                                         const isBuyTopLabel = lv === sec2BuyLabelSlot;
                                         const isSellTopLabel = lv === sec2SellLabelSlot;
                                         const isTpRow = clampedTpSlot === lv;
@@ -1117,12 +1174,16 @@ export default function SmartTacticalOverview({
                                                 <div className="relative h-full flex items-center justify-center">
                                                     {isBuyTopLabel && (
                                                         <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-sky-400 leading-none tabular-nums bg-[#030710]/80 px-0.5 rounded">
-                                                            {animOpenBuy}
+                                                            {totalAnimBuy}
                                                         </span>
                                                     )}
                                                     <div
                                                         className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
-                                                            buyLit
+                                                            buyIsHdg
+                                                                ? 'bg-fuchsia-500 shadow-[0_0_5px_rgba(217,70,239,0.85)]'
+                                                                : buyIsRc
+                                                                ? 'bg-yellow-400 shadow-[0_0_5px_rgba(250,204,21,0.85)]'
+                                                                : buyLit
                                                                 ? lv <= safeCap
                                                                     ? 'bg-sky-600 shadow-[0_0_5px_rgba(2,132,199,0.7)]'
                                                                     : 'bg-sky-400 shadow-[0_0_4px_rgba(56,189,248,0.45)]'
@@ -1139,12 +1200,16 @@ export default function SmartTacticalOverview({
                                                 <div className="relative h-full flex items-center justify-center">
                                                     {isSellTopLabel && (
                                                         <span className="absolute bottom-0 z-20 font-mono text-[10px] sm:text-xs font-extrabold text-orange-400 leading-none tabular-nums bg-[#030710]/80 px-0.5 rounded">
-                                                            {animOpenSell}
+                                                            {totalAnimSell}
                                                         </span>
                                                     )}
                                                     <div
                                                         className={`w-full h-full max-h-[5px] rounded-[1px] transition-colors duration-150 ${
-                                                            sellLit
+                                                            sellIsHdg
+                                                                ? 'bg-fuchsia-500 shadow-[0_0_5px_rgba(217,70,239,0.85)]'
+                                                                : sellIsRc
+                                                                ? 'bg-yellow-400 shadow-[0_0_5px_rgba(250,204,21,0.85)]'
+                                                                : sellLit
                                                                 ? lv <= safeCap
                                                                     ? 'bg-orange-600 shadow-[0_0_5px_rgba(234,88,12,0.7)]'
                                                                     : 'bg-orange-400 shadow-[0_0_4px_rgba(251,146,60,0.45)]'
@@ -1445,6 +1510,8 @@ export default function SmartTacticalOverview({
                                         ).map((o, idx) => {
                                             const oy = pctOf(o.p);
                                             const isBuy = o.t === 'B';
+                                            const isHdg = Boolean((o as any).h);
+                                            const isRc = Boolean((o as any).x);
                                             return (
                                                 <line
                                                     key={`ord-${idx}`}
@@ -1452,10 +1519,10 @@ export default function SmartTacticalOverview({
                                                     y1={oy}
                                                     x2="220"
                                                     y2={oy}
-                                                    stroke={isBuy ? '#38bdf8' : '#fb923c'}
-                                                    strokeWidth="0.7"
+                                                    stroke={isHdg ? '#d946ef' : isRc ? '#facc15' : isBuy ? '#38bdf8' : '#fb923c'}
+                                                    strokeWidth={isHdg || isRc ? '1.1' : '0.7'}
                                                     vectorEffect="non-scaling-stroke"
-                                                    opacity="0.35"
+                                                    opacity={isHdg || isRc ? '0.8' : '0.35'}
                                                 />
                                             );
                                         })}
@@ -1550,13 +1617,16 @@ export default function SmartTacticalOverview({
                                                 const oyPct = pctOf(o.p);
                                                 const isBuy = o.t === 'B';
                                                 const isHedge = Boolean((o as any).h);
+                                                const isRc = Boolean((o as any).x);
                                                 return (
                                                     <div
                                                         key={`ladder-ord-${idx}`}
                                                         style={{ top: `${oyPct}%` }}
                                                         className={`absolute left-1/2 right-0 -translate-y-1/2 border-t z-[5] ${
                                                             isHedge
-                                                                ? 'border-fuchsia-400/80'
+                                                                ? 'border-fuchsia-400/85'
+                                                                : isRc
+                                                                ? 'border-yellow-400/85'
                                                                 : isBuy
                                                                 ? 'border-sky-400/60'
                                                                 : 'border-orange-400/60'
