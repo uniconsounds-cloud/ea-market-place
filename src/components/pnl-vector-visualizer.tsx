@@ -341,8 +341,7 @@ export function PnlVectorVisualizer({
                     activeHedgeInfo && isHdg && side === activeHedgeInfo.hdgSide
                 );
                 const isTargetOppRow = Boolean(
-                    effectiveHedgeMode === 'pair' &&
-                        cutMatchOpportunity &&
+                    cutMatchOpportunity &&
                         !isHdg &&
                         !isRc &&
                         label === cutMatchOpportunity.oppLabel
@@ -388,7 +387,7 @@ export function PnlVectorVisualizer({
                 barColor: side === 'B' ? (groups.grid.u >= 0 ? '#22d3ee' : '#f43f5e') : groups.grid.u >= 0 ? '#10b981' : '#fb923c',
                 highlight: true,
                 isHdgRow: false,
-                isTargetOppRow: Boolean(effectiveHedgeMode === 'pair' && cutMatchOpportunity && side !== cutMatchOpportunity.hdgSide),
+                isTargetOppRow: Boolean(cutMatchOpportunity && side !== cutMatchOpportunity.hdgSide),
             });
         }
         if (groups.hdg.count > 0) {
@@ -435,7 +434,7 @@ export function PnlVectorVisualizer({
     const CX = W / 2;
     const HALF_SPAN = 140;
     const ROW_STEP = 15;
-    const CALLOUT_H = 54;
+    const CALLOUT_H = cutMatchOpportunity ? 88 : 54;
 
     const buyHdgIdx = buyDisplayRows.findIndex((r) => r.isHdgRow);
     const sellHdgIdx = sellDisplayRows.findIndex((r) => r.isHdgRow);
@@ -463,7 +462,7 @@ export function PnlVectorVisualizer({
     const clampRatio = (v: number, scale: number) => Math.max(-1, Math.min(1, v / scale));
 
     const cutGuide = (() => {
-        if (effectiveHedgeMode !== 'pair' || !cutMatchOpportunity) return null;
+        if (!cutMatchOpportunity) return null;
         const isBuyHdg = cutMatchOpportunity.hdgSide === 'B';
         const hdgY = isBuyHdg
             ? buyHdgIdx >= 0
@@ -503,7 +502,7 @@ export function PnlVectorVisualizer({
     })();
 
     const freeTrimGuide = (() => {
-        if (!activeHedgeInfo || effectiveHedgeMode !== 'free') return null;
+        if (!activeHedgeInfo) return null;
         const isBuyHdg = activeHedgeInfo.hdgSide === 'B';
         const hdgY = isBuyHdg
             ? buyHdgIdx >= 0
@@ -763,75 +762,35 @@ export function PnlVectorVisualizer({
                 {(() => {
                     const renderHedgeCallout = (cy: number) => {
                         if (!activeHedgeInfo) return null;
-                        const hasPair = Boolean(cutMatchOpportunity);
-                        const isPair = effectiveHedgeMode === 'pair' && cutMatchOpportunity;
+                        const freeCy = cutMatchOpportunity ? cy + 34 : cy;
                         return (
                             <g onClick={(e) => e.stopPropagation()} className={isCutInProgress ? 'animate-pulse' : undefined}>
-                                <rect
-                                    x={4}
-                                    y={cy}
-                                    width={W - 8}
-                                    height={46}
-                                    rx={5}
-                                    fill={isCutInProgress ? 'rgba(180, 83, 9, 0.28)' : 'rgba(88, 28, 135, 0.34)'}
-                                    stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.65)' : 'rgba(192, 132, 252, 0.55)'}
-                                    strokeWidth="1"
-                                />
-                                {/* Top row: Mode switch (if pair available) + quick step controls in Free mode */}
-                                {hasPair && (
+                                {/* Box 1: Cut-Pair Mode (shown when Hedge profit > worst opposite order) */}
+                                {cutMatchOpportunity && (
                                     <g>
-                                        <g
-                                            className="cursor-pointer"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setHedgeActionMode('pair');
-                                            }}
-                                        >
-                                            <rect
-                                                x={10}
-                                                y={cy + 3}
-                                                width={42}
-                                                height={11}
-                                                rx={3}
-                                                fill={isPair ? '#a855f7' : 'rgba(30, 41, 59, 0.85)'}
-                                            />
-                                            <text x={31} y={cy + 10.5} textAnchor="middle" fontSize="6.4" fontWeight="bold" fill={isPair ? '#ffffff' : '#94a3b8'}>
-                                                ตัดคู่
-                                            </text>
-                                        </g>
-                                        <g
-                                            className="cursor-pointer"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setHedgeActionMode('free');
-                                            }}
-                                        >
-                                            <rect
-                                                x={55}
-                                                y={cy + 3}
-                                                width={50}
-                                                height={11}
-                                                rx={3}
-                                                fill={!isPair ? '#a855f7' : 'rgba(30, 41, 59, 0.85)'}
-                                            />
-                                            <text x={80} y={cy + 10.5} textAnchor="middle" fontSize="6.4" fontWeight="bold" fill={!isPair ? '#ffffff' : '#94a3b8'}>
-                                                ตัดอิสระ
-                                            </text>
-                                        </g>
-                                    </g>
-                                )}
-
-                                {isPair && cutMatchOpportunity ? (
-                                    <>
-                                        <text x={hasPair ? 112 : 11} y={cy + 11} fontSize="7.2" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
+                                        <rect
+                                            x={4}
+                                            y={cy}
+                                            width={W - 8}
+                                            height={30}
+                                            rx={5}
+                                            fill={isCutInProgress ? 'rgba(180, 83, 9, 0.28)' : 'rgba(88, 28, 135, 0.36)'}
+                                            stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.65)' : 'rgba(216, 180, 254, 0.6)'}
+                                            strokeWidth="1"
+                                        />
+                                        <rect x={10} y={cy + 3.5} width={44} height={10} rx={2.5} fill="#a855f7" />
+                                        <text x={32} y={cy + 10.5} textAnchor="middle" fontSize="6" fontWeight="bold" fill="#ffffff">
+                                            ตัดคู่ 2 ฝั่ง
+                                        </text>
+                                        <text x={59} y={cy + 11} fontSize="7.2" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
                                             {isCutInProgress
                                                 ? `กำลังดำเนินการตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L)...`
                                                 : `ตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG ${cutMatchOpportunity.remHdgLot.toFixed(2)}L`}
                                         </text>
-                                        <text x={11} y={cy + 27} fontSize="7" fill="#cbd5e1">
+                                        <text x={11} y={cy + 24} fontSize="6.9" fill="#cbd5e1">
                                             {isCutInProgress
                                                 ? 'รอ EA ปิดออเดอร์และซิงค์สถานะ...'
-                                                : `ผลลัพธ์สุทธิ: ${cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}${cutMatchOpportunity.netPairPnl.toFixed(1)} ${currency}`}
+                                                : `ผลลัพธ์สุทธิคู่นี้: ${cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}${cutMatchOpportunity.netPairPnl.toFixed(1)} ${currency} (Net Lot คงเดิม)`}
                                         </text>
                                         <g
                                             className={isCutInProgress ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}
@@ -841,21 +800,38 @@ export function PnlVectorVisualizer({
                                                 setConfirmCutPair(cutMatchOpportunity);
                                             }}
                                         >
-                                            <rect x={W - 94} y={cy + 14} width={84} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
-                                            <text x={W - 52} y={cy + 25.5} textAnchor="middle" fontSize="7.2" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
+                                            <rect x={W - 94} y={cy + 6} width={84} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
+                                            <text x={W - 52} y={cy + 17.5} textAnchor="middle" fontSize="7.2" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
                                                 {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัดคู่'}
                                             </text>
                                         </g>
-                                    </>
-                                ) : freeTrimGuide ? (
-                                    <>
+                                    </g>
+                                )}
+
+                                {/* Box 2: Free Hedge Trim Mode (always shown when Hedge is active) */}
+                                {freeTrimGuide && (
+                                    <g>
+                                        <rect
+                                            x={4}
+                                            y={freeCy}
+                                            width={W - 8}
+                                            height={46}
+                                            rx={5}
+                                            fill={isCutInProgress ? 'rgba(180, 83, 9, 0.25)' : 'rgba(59, 7, 100, 0.34)'}
+                                            stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.6)' : 'rgba(168, 85, 247, 0.5)'}
+                                            strokeWidth="1"
+                                        />
+                                        <rect x={10} y={freeCy + 3} width={44} height={11} rx={2.5} fill="#7e22ce" />
+                                        <text x={32} y={freeCy + 10.5} textAnchor="middle" fontSize="6" fontWeight="bold" fill="#f3e8ff">
+                                            ตัดอิสระ
+                                        </text>
                                         {/* Quick lot adjust pills */}
                                         {[
-                                            { lbl: '-0.01', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round((freeTrimGuide.trimLot - 0.01) * 100) / 100)), x: hasPair ? 112 : 10, w: 28 },
-                                            { lbl: '+0.01', onClick: () => setFreeTrimLot(Math.min(freeTrimGuide.hdgLot, Math.round((freeTrimGuide.trimLot + 0.01) * 100) / 100)), x: hasPair ? 143 : 41, w: 28 },
-                                            { lbl: '25%', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round(freeTrimGuide.hdgLot * 0.25 * 100) / 100)), x: hasPair ? 174 : 72, w: 24 },
-                                            { lbl: '50%', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round(freeTrimGuide.hdgLot * 0.5 * 100) / 100)), x: hasPair ? 201 : 99, w: 24 },
-                                            { lbl: '100%', onClick: () => setFreeTrimLot(freeTrimGuide.hdgLot), x: hasPair ? 228 : 126, w: 28 },
+                                            { lbl: '-0.01', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round((freeTrimGuide.trimLot - 0.01) * 100) / 100)), x: 58, w: 28 },
+                                            { lbl: '+0.01', onClick: () => setFreeTrimLot(Math.min(freeTrimGuide.hdgLot, Math.round((freeTrimGuide.trimLot + 0.01) * 100) / 100)), x: 89, w: 28 },
+                                            { lbl: '25%', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round(freeTrimGuide.hdgLot * 0.25 * 100) / 100)), x: 120, w: 24 },
+                                            { lbl: '50%', onClick: () => setFreeTrimLot(Math.max(0.01, Math.round(freeTrimGuide.hdgLot * 0.5 * 100) / 100)), x: 147, w: 24 },
+                                            { lbl: '100%', onClick: () => setFreeTrimLot(freeTrimGuide.hdgLot), x: 174, w: 28 },
                                         ].map((btn) => (
                                             <g
                                                 key={btn.lbl}
@@ -865,13 +841,13 @@ export function PnlVectorVisualizer({
                                                     if (!isCutInProgress) btn.onClick();
                                                 }}
                                             >
-                                                <rect x={btn.x} y={cy + 3} width={btn.w} height={11} rx={3} fill="rgba(30, 41, 59, 0.9)" stroke="rgba(148,163,184,0.3)" strokeWidth="0.6" />
-                                                <text x={btn.x + btn.w / 2} y={cy + 10.5} textAnchor="middle" fontSize="6.2" fill="#e2e8f0">
+                                                <rect x={btn.x} y={freeCy + 3} width={btn.w} height={11} rx={3} fill="rgba(30, 41, 59, 0.9)" stroke="rgba(148,163,184,0.3)" strokeWidth="0.6" />
+                                                <text x={btn.x + btn.w / 2} y={freeCy + 10.5} textAnchor="middle" fontSize="6.2" fill="#e2e8f0">
                                                     {btn.lbl}
                                                 </text>
                                             </g>
                                         ))}
-                                        <text x={11} y={cy + 22.5} fontSize="6.9" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
+                                        <text x={11} y={freeCy + 22.5} fontSize="6.9" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
                                             {isCutInProgress
                                                 ? `กำลังดำเนินการตัด ${activeHedgeInfo.hdgLabel} (${freeTrimGuide.trimLot.toFixed(2)}L)...`
                                                 : `ตัด ${freeTrimGuide.trimLot.toFixed(2)}L • เหลือ HDG ${freeTrimGuide.remLot.toFixed(2)}L | รับรู้: ${freeTrimGuide.cutPnl >= 0 ? '+' : ''}${freeTrimGuide.cutPnl.toFixed(1)} • คงเหลือ: ${freeTrimGuide.remPnl >= 0 ? '+' : ''}${freeTrimGuide.remPnl.toFixed(1)} ${currency}`}
@@ -882,7 +858,7 @@ export function PnlVectorVisualizer({
                                             const barLeft = 48;
                                             const barW = 166;
                                             const barMid = barLeft + barW / 2;
-                                            const barY = cy + 34.5;
+                                            const barY = freeCy + 34.5;
                                             const totalAfter = Math.max(0.01, freeTrimGuide.afterBuyLot + freeTrimGuide.afterSellLot);
                                             const tiltRatio = Math.max(-1, Math.min(1, freeTrimGuide.afterNetLot / totalAfter));
                                             const fillX = barMid + tiltRatio * (barW / 2);
@@ -911,7 +887,6 @@ export function PnlVectorVisualizer({
                                                     <text x={barLeft + barW + 5} y={barY + 2.5} fontSize="6.8" fontWeight="bold" fill="#38bdf8">
                                                         B {freeTrimGuide.afterBuyLot.toFixed(2)}
                                                     </text>
-                                                    {/* Direction Triangle + Net Label */}
                                                     {isBuyTilt ? (
                                                         <polygon
                                                             points={`${barLeft + barW + 46},${barY - 3.5} ${barLeft + barW + 42.5},${barY + 2.5} ${barLeft + barW + 49.5},${barY + 2.5}`}
@@ -956,13 +931,13 @@ export function PnlVectorVisualizer({
                                                 });
                                             }}
                                         >
-                                            <rect x={W - 96} y={cy + 24} width={86} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
-                                            <text x={W - 53} y={cy + 35.5} textAnchor="middle" fontSize="7" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
+                                            <rect x={W - 96} y={freeCy + 24} width={86} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#9333ea'} />
+                                            <text x={W - 53} y={freeCy + 35.5} textAnchor="middle" fontSize="7" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
                                                 {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัด Hedge'}
                                             </text>
                                         </g>
-                                    </>
-                                ) : null}
+                                    </g>
+                                )}
                             </g>
                         );
                     };
