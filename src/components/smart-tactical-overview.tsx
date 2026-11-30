@@ -1543,7 +1543,27 @@ export default function SmartTacticalOverview({
 
                                     {/* Crisp Non-Stretched HTML Markers & Labels */}
                                     {isLadderActive ? (
-                                        <div className="pointer-events-none absolute inset-0 bg-[#030710]/60 backdrop-blur-[0.5px] z-20 overflow-hidden">
+                                        <div className="pointer-events-none absolute inset-0 bg-[#030710]/45 backdrop-blur-[0.5px] z-20 overflow-hidden">
+                                            {/* Half-Width Open Order Reference Lines (Right 50%, matching main line chart) */}
+                                            {spark.openOrders.map((o, idx) => {
+                                                if (o.p < activeMinP || o.p > activeMaxP) return null;
+                                                const oyPct = pctOf(o.p);
+                                                const isBuy = o.t === 'B';
+                                                const isHedge = Boolean((o as any).h);
+                                                return (
+                                                    <div
+                                                        key={`ladder-ord-${idx}`}
+                                                        style={{ top: `${oyPct}%` }}
+                                                        className={`absolute left-1/2 right-0 -translate-y-1/2 border-t z-[5] ${
+                                                            isHedge
+                                                                ? 'border-fuchsia-400/80'
+                                                                : isBuy
+                                                                ? 'border-sky-400/60'
+                                                                : 'border-orange-400/60'
+                                                        }`}
+                                                    />
+                                                );
+                                            })}
                                             {(() => {
                                                 const kMin = Math.ceil((ladderPanPts - ladderHalfPts * 0.96) / ladderMajorStep);
                                                 const kMax = Math.floor((ladderPanPts + ladderHalfPts * 0.96) / ladderMajorStep);
@@ -1611,17 +1631,58 @@ export default function SmartTacticalOverview({
                                                                                 : 'border-dashed border-slate-500/45'
                                                                         }`}
                                                                     />
-                                                                    <span
-                                                                        className={`relative z-10 px-1 py-[1px] rounded tabular-nums ${
-                                                                            isCenter
-                                                                                ? 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 font-extrabold'
-                                                                                : 'bg-[#030710]/90 text-slate-200 font-semibold'
-                                                                        }`}
-                                                                    >
-                                                                        {isCenter
-                                                                            ? `0 • ${lvlPrice.toFixed(digits)}`
-                                                                            : `${deltaPts > 0 ? `+${deltaPts}` : deltaPts} • ${lvlPrice.toFixed(digits)}`}
-                                                                    </span>
+                                                                    {/* Left: Point Offset + Price (+ inline RC Vote at 0 line when price passed trigger) */}
+                                                                    <div className="relative z-10 flex items-center gap-1">
+                                                                        <span
+                                                                            className={`px-1 py-[1px] rounded tabular-nums ${
+                                                                                isCenter
+                                                                                    ? 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-200 font-extrabold'
+                                                                                    : 'bg-[#030710]/90 text-slate-200 font-semibold'
+                                                                            }`}
+                                                                        >
+                                                                            {isCenter
+                                                                                ? `0 • ${lvlPrice.toFixed(digits)}`
+                                                                                : `${deltaPts > 0 ? `+${deltaPts}` : deltaPts} • ${lvlPrice.toFixed(digits)}`}
+                                                                        </span>
+                                                                        {isCenter && rcWaitingAtNow && (
+                                                                            <div className="flex items-center gap-0.5 bg-[#030710]/90 px-1 py-[1px] rounded">
+                                                                                <span className="font-mono text-[8px] sm:text-[9px] font-extrabold text-amber-300 leading-none animate-pulse">
+                                                                                    RC
+                                                                                </span>
+                                                                                <div className="flex items-center gap-0.5">
+                                                                                    {rcSignals.map((sig, idx) => {
+                                                                                        const vote = sig?.vote || 'WAIT';
+                                                                                        const isYes = vote === 'YES';
+                                                                                        const isNo = vote === 'NO';
+                                                                                        return (
+                                                                                            <span
+                                                                                                key={`lad-rc-sig-${idx}`}
+                                                                                                className={`w-[7.5px] h-[7.5px] rounded-full border flex items-center justify-center shadow-sm ${
+                                                                                                    isYes
+                                                                                                        ? 'bg-emerald-500/90 border-emerald-300 text-white shadow-[0_0_4px_rgba(16,185,129,0.7)]'
+                                                                                                        : isNo
+                                                                                                        ? 'bg-rose-500/90 border-rose-300 text-white shadow-[0_0_4px_rgba(244,63,94,0.6)]'
+                                                                                                        : 'bg-slate-700/90 border-slate-500 text-slate-300'
+                                                                                                }`}
+                                                                                            >
+                                                                                                {isYes ? (
+                                                                                                    <svg viewBox="0 0 10 10" className="w-[5px] h-[5px]">
+                                                                                                        <path d="M2 5.2 L4.2 7.4 L8.2 2.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                                                                                                    </svg>
+                                                                                                ) : isNo ? (
+                                                                                                    <svg viewBox="0 0 10 10" className="w-[5px] h-[5px]">
+                                                                                                        <path d="M2.5 2.5 L7.5 7.5 M7.5 2.5 L2.5 7.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                                                                                                    </svg>
+                                                                                                ) : (
+                                                                                                    <span className="w-[2.5px] h-[2.5px] rounded-full bg-current" />
+                                                                                                )}
+                                                                                            </span>
+                                                                                        );
+                                                                                    })}
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
                                                                     <span
                                                                         className={`relative z-10 px-1 py-[1px] rounded font-extrabold tabular-nums bg-[#030710]/90 ${
                                                                             projPnl >= 0 ? 'text-emerald-300' : 'text-rose-300'
@@ -1678,6 +1739,7 @@ export default function SmartTacticalOverview({
                                                             ? chart.freeze_price
                                                             : 0;
                                                     if (
+                                                        !rcWaitingAtNow &&
                                                         rcWaitPx > 0 &&
                                                         (spark.rcEntryPx <= 0 || Math.abs(rcWaitPx - spark.rcEntryPx) > pointSize * 2)
                                                     ) {
