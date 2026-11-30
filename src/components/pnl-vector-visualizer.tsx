@@ -142,25 +142,9 @@ export function PnlVectorVisualizer({
         };
     }, [chart, cyclePnl, targetProfit, pnlJitter]);
 
-    if (!chart) return null;
-
-    const { buyOrders, sellOrders, buyLot, sellLot, buySum, sellSum, netSum, maxMag, maxOrderMag, hedgeCount, rcCount } = data;
-
-    type StackRow = {
-        label: string;
-        lot: number;
-        u: number;
-        p: number;
-        nameColor: string;
-        barColor: string;
-        highlight: boolean;
-        isHdgRow: boolean;
-        isTargetOppRow: boolean;
-    };
-
-    // Detect Hedge Cut-Match Opportunity:
-    // If a Hedge order has positive PnL > abs(worst losing Grid order on the opposite side)
+    // Detect Hedge Cut-Match Opportunity (must run before early return to preserve React hook order)
     const cutMatchOpportunity = useMemo(() => {
+        if (!chart) return null;
         const allOrders = (chart?.orders || []).filter((o) => o.t === 'B' || o.t === 'S') as Array<{
             tk?: number;
             t: 'B' | 'S';
@@ -177,7 +161,7 @@ export function PnlVectorVisualizer({
 
         const hdg = positiveHedges[0];
         const oppSide: 'B' | 'S' = hdg.t === 'B' ? 'S' : 'B';
-        const oppList = oppSide === 'B' ? buyOrders : sellOrders;
+        const oppList = oppSide === 'B' ? data.buyOrders : data.sellOrders;
         let oppGridIdx = 0;
         const labeledOpp: Array<{ order: (typeof allOrders)[number]; label: string }> = [];
         for (const o of oppList as typeof allOrders) {
@@ -224,7 +208,23 @@ export function PnlVectorVisualizer({
             remOppLot,
             netPairPnl,
         };
-    }, [chart?.orders, buyOrders, sellOrders]);
+    }, [chart, data.buyOrders, data.sellOrders]);
+
+    if (!chart) return null;
+
+    const { buyOrders, sellOrders, buyLot, sellLot, buySum, sellSum, netSum, maxMag, maxOrderMag, hedgeCount, rcCount } = data;
+
+    type StackRow = {
+        label: string;
+        lot: number;
+        u: number;
+        p: number;
+        nameColor: string;
+        barColor: string;
+        highlight: boolean;
+        isHdgRow: boolean;
+        isTargetOppRow: boolean;
+    };
 
     const buildRows = (list: typeof buyOrders, side: 'B' | 'S', collapsed: boolean): StackRow[] => {
         if (!collapsed) {
