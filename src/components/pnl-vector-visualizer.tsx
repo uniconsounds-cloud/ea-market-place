@@ -95,6 +95,8 @@ export function PnlVectorVisualizer({
 
         const buyLot = buyOrders.reduce((acc, o) => acc + (o.l || 0), 0);
         const sellLot = sellOrders.reduce((acc, o) => acc + (o.l || 0), 0);
+        const hedgeCount = orders.filter((o) => Boolean((o as any).h)).length;
+        const rcCount = orders.filter((o) => Boolean((o as any).x) && !(o as any).h).length;
 
         return {
             buyOrders,
@@ -106,12 +108,14 @@ export function PnlVectorVisualizer({
             netSum,
             maxMag,
             maxOrderMag,
+            hedgeCount,
+            rcCount,
         };
     }, [chart, cyclePnl, targetProfit, pnlJitter]);
 
     if (!chart) return null;
 
-    const { buyOrders, sellOrders, buyLot, sellLot, buySum, sellSum, netSum, maxMag, maxOrderMag } = data;
+    const { buyOrders, sellOrders, buyLot, sellLot, buySum, sellSum, netSum, maxMag, maxOrderMag, hedgeCount, rcCount } = data;
 
     // SVG Model A: Tightly-spaced 3 center summary bars + Price-ordered Buy/Sell stacks + Floating BID line
     const W = 440;
@@ -292,6 +296,16 @@ export function PnlVectorVisualizer({
                     MODEL A // UNIFIED PNL STACK
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
+                    {hedgeCount > 0 && (
+                        <Badge className="bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-500/45 font-mono text-[10px]">
+                            HDG {hedgeCount}
+                        </Badge>
+                    )}
+                    {rcCount > 0 && (
+                        <Badge className="bg-amber-950/80 text-amber-300 border-amber-500/45 font-mono text-[10px]">
+                            RC {rcCount}
+                        </Badge>
+                    )}
                     <Badge className="bg-slate-900 text-slate-300 border-slate-700 font-mono text-[10px]">
                         {buyOrders.length}B / {sellOrders.length}S
                     </Badge>
@@ -319,32 +333,41 @@ export function PnlVectorVisualizer({
                     </text>
 
                     {/* Individual BUY Orders stacked UPWARD above BUY TOTAL (sorted by price ascending) */}
-                    {buyOrders.map((o, idx) => {
-                        const u = o.u ?? 0;
-                        const y = Y_BUY - 16 - idx * ROW_STEP;
-                        const xEnd = CX + clampRatio(u, maxOrderMag) * HALF_SPAN;
-                        return (
-                            <g key={`b-ord-${idx}`}>
-                                <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
-                                <line
-                                    x1={CX}
-                                    y1={y}
-                                    x2={xEnd}
-                                    y2={y}
-                                    stroke={u >= 0 ? '#22d3ee' : '#f43f5e'}
-                                    strokeWidth="4"
-                                    strokeLinecap="round"
-                                    opacity="0.85"
-                                />
-                                <text x={6} y={y + 3} fontSize="8" fill="#38bdf8">
-                                    B{idx + 1} <tspan fill="#64748b">{o.p.toFixed(digits)}</tspan>
-                                </text>
-                                <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={u >= 0 ? '#34d399' : '#fb7185'}>
-                                    {u >= 0 ? `+${u.toFixed(2)}` : u.toFixed(2)}
-                                </text>
-                            </g>
-                        );
-                    })}
+                    {(() => {
+                        let gridIdx = 0;
+                        return buyOrders.map((o, idx) => {
+                            const u = o.u ?? 0;
+                            const isHdg = Boolean((o as any).h);
+                            const isRc = Boolean((o as any).x) && !isHdg;
+                            if (!isHdg && !isRc) gridIdx++;
+                            const orderName = isHdg ? 'HDG B' : isRc ? 'RC B' : `B${gridIdx}`;
+                            const nameColor = isHdg ? '#e879f9' : isRc ? '#fbbf24' : '#38bdf8';
+                            const barColor = isHdg ? '#c084fc' : isRc ? '#f59e0b' : u >= 0 ? '#22d3ee' : '#f43f5e';
+                            const y = Y_BUY - 16 - idx * ROW_STEP;
+                            const xEnd = CX + clampRatio(u, maxOrderMag) * HALF_SPAN;
+                            return (
+                                <g key={`b-ord-${idx}`}>
+                                    <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
+                                    <line
+                                        x1={CX}
+                                        y1={y}
+                                        x2={xEnd}
+                                        y2={y}
+                                        stroke={barColor}
+                                        strokeWidth={isHdg || isRc ? '4.8' : '4'}
+                                        strokeLinecap="round"
+                                        opacity={isHdg || isRc ? '0.95' : '0.85'}
+                                    />
+                                    <text x={6} y={y + 3} fontSize="8" fontWeight={isHdg || isRc ? 'bold' : 'normal'} fill={nameColor}>
+                                        {orderName} <tspan fill="#94a3b8">{Number(o.l || 0).toFixed(2)}</tspan>
+                                    </text>
+                                    <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={u >= 0 ? '#34d399' : '#fb7185'}>
+                                        {u >= 0 ? `+${u.toFixed(2)}` : u.toFixed(2)}
+                                    </text>
+                                </g>
+                            );
+                        });
+                    })()}
 
                     {/* Unified Center Core Block Frame (BUY ∑ + NET + SELL ∑) */}
                     <rect
@@ -421,32 +444,41 @@ export function PnlVectorVisualizer({
                     </text>
 
                     {/* Individual SELL Orders stacked DOWNWARD below SELL TOTAL (sorted by price descending) */}
-                    {sellOrders.map((o, idx) => {
-                        const u = o.u ?? 0;
-                        const y = SELL_STACK_START + idx * ROW_STEP;
-                        const xEnd = CX - clampRatio(u, maxOrderMag) * HALF_SPAN;
-                        return (
-                            <g key={`s-ord-${idx}`}>
-                                <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
-                                <line
-                                    x1={CX}
-                                    y1={y}
-                                    x2={xEnd}
-                                    y2={y}
-                                    stroke={u >= 0 ? '#10b981' : '#fb923c'}
-                                    strokeWidth="4"
-                                    strokeLinecap="round"
-                                    opacity="0.85"
-                                />
-                                <text x={6} y={y + 3} fontSize="8" fill="#fb923c">
-                                    S{idx + 1} <tspan fill="#64748b">{o.p.toFixed(digits)}</tspan>
-                                </text>
-                                <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={u >= 0 ? '#34d399' : '#fb7185'}>
-                                    {u >= 0 ? `+${u.toFixed(2)}` : u.toFixed(2)}
-                                </text>
-                            </g>
-                        );
-                    })}
+                    {(() => {
+                        let gridIdx = 0;
+                        return sellOrders.map((o, idx) => {
+                            const u = o.u ?? 0;
+                            const isHdg = Boolean((o as any).h);
+                            const isRc = Boolean((o as any).x) && !isHdg;
+                            if (!isHdg && !isRc) gridIdx++;
+                            const orderName = isHdg ? 'HDG S' : isRc ? 'RC S' : `S${gridIdx}`;
+                            const nameColor = isHdg ? '#e879f9' : isRc ? '#fbbf24' : '#fb923c';
+                            const barColor = isHdg ? '#c084fc' : isRc ? '#f59e0b' : u >= 0 ? '#10b981' : '#fb923c';
+                            const y = SELL_STACK_START + idx * ROW_STEP;
+                            const xEnd = CX - clampRatio(u, maxOrderMag) * HALF_SPAN;
+                            return (
+                                <g key={`s-ord-${idx}`}>
+                                    <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
+                                    <line
+                                        x1={CX}
+                                        y1={y}
+                                        x2={xEnd}
+                                        y2={y}
+                                        stroke={barColor}
+                                        strokeWidth={isHdg || isRc ? '4.8' : '4'}
+                                        strokeLinecap="round"
+                                        opacity={isHdg || isRc ? '0.95' : '0.85'}
+                                    />
+                                    <text x={6} y={y + 3} fontSize="8" fontWeight={isHdg || isRc ? 'bold' : 'normal'} fill={nameColor}>
+                                        {orderName} <tspan fill="#94a3b8">{Number(o.l || 0).toFixed(2)}</tspan>
+                                    </text>
+                                    <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={u >= 0 ? '#34d399' : '#fb7185'}>
+                                        {u >= 0 ? `+${u.toFixed(2)}` : u.toFixed(2)}
+                                    </text>
+                                </g>
+                            );
+                        });
+                    })()}
 
                     {/* Floating Live Market Price Line overlaid at true relative price position */}
                     {bidY !== null && (
