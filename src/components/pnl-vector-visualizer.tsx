@@ -25,6 +25,7 @@ interface PnlVectorVisualizerProps {
     chart: SmartChartData | null | undefined;
     mode?: 'all' | 'modelA' | 'modelB';
     sending?: boolean;
+    isPendingAck?: boolean;
     onCutHedgePair?: (ticket: number, cutLot: number, oppLabel: string, remHdgLot: number) => void;
 }
 
@@ -38,6 +39,7 @@ export function PnlVectorVisualizer({
     chart,
     mode = 'all',
     sending = false,
+    isPendingAck = false,
     onCutHedgePair,
 }: PnlVectorVisualizerProps) {
     const [bidOffset, setBidOffset] = useState(0);
@@ -58,6 +60,7 @@ export function PnlVectorVisualizer({
         remOppLot: number;
         netPairPnl: number;
     } | null>(null);
+    const [pendingCutTicket, setPendingCutTicket] = useState<number | null>(null);
     const [marketOpen, setMarketOpen] = useState<boolean>(() => isGoldMarketOpen());
     const digits = chart?.digits ?? 2;
     const rawBid = chart?.bid ?? 0;
@@ -209,6 +212,24 @@ export function PnlVectorVisualizer({
             netPairPnl,
         };
     }, [chart, data.buyOrders, data.sellOrders]);
+
+    useEffect(() => {
+        if (pendingCutTicket === null) return;
+        if (!cutMatchOpportunity || cutMatchOpportunity.oppTicket !== pendingCutTicket) {
+            setPendingCutTicket(null);
+            return;
+        }
+        const timer = setTimeout(() => {
+            setPendingCutTicket(null);
+        }, 25000);
+        return () => clearTimeout(timer);
+    }, [pendingCutTicket, cutMatchOpportunity]);
+
+    const isCutInProgress = Boolean(
+        sending ||
+            isPendingAck ||
+            (pendingCutTicket !== null && cutMatchOpportunity?.oppTicket === pendingCutTicket)
+    );
 
     if (!chart) return null;
 
@@ -606,33 +627,38 @@ export function PnlVectorVisualizer({
                         {cutMatchOpportunity && buyHdgIdx >= 0 && (() => {
                             const cy = getBuyRowY(buyHdgIdx) + 7;
                             return (
-                                <g onClick={(e) => e.stopPropagation()}>
+                                <g onClick={(e) => e.stopPropagation()} className={isCutInProgress ? 'animate-pulse' : undefined}>
                                     <rect
                                         x={4}
                                         y={cy}
                                         width={W - 8}
                                         height={26}
                                         rx={5}
-                                        fill="rgba(88, 28, 135, 0.34)"
-                                        stroke="rgba(192, 132, 252, 0.55)"
+                                        fill={isCutInProgress ? 'rgba(180, 83, 9, 0.28)' : 'rgba(88, 28, 135, 0.34)'}
+                                        stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.65)' : 'rgba(192, 132, 252, 0.55)'}
                                         strokeWidth="1"
                                     />
-                                    <text x={11} y={cy + 11} fontSize="7.4" fontWeight="bold" fill="#f5d0fe">
-                                        ตัดคู่ {cutMatchOpportunity.oppLabel} ({cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG {cutMatchOpportunity.remHdgLot.toFixed(2)}L
+                                    <text x={11} y={cy + 11} fontSize="7.4" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
+                                        {isCutInProgress
+                                            ? `กำลังดำเนินการตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L)...`
+                                            : `ตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG ${cutMatchOpportunity.remHdgLot.toFixed(2)}L`}
                                     </text>
                                     <text x={11} y={cy + 21} fontSize="7" fill="#cbd5e1">
-                                        ผลลัพธ์สุทธิ: {cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}{cutMatchOpportunity.netPairPnl.toFixed(1)} {currency}
+                                        {isCutInProgress
+                                            ? 'รอ EA ปิดออเดอร์และซิงค์สถานะ...'
+                                            : `ผลลัพธ์สุทธิ: ${cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}${cutMatchOpportunity.netPairPnl.toFixed(1)} ${currency}`}
                                     </text>
                                     <g
-                                        className="cursor-pointer"
+                                        className={isCutInProgress ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}
                                         onClick={(e) => {
                                             e.stopPropagation();
+                                            if (isCutInProgress) return;
                                             setConfirmCutPair(cutMatchOpportunity);
                                         }}
                                     >
-                                        <rect x={W - 92} y={cy + 4} width={82} height={18} rx={4} fill="#a855f7" />
-                                        <text x={W - 51} y={cy + 15.5} textAnchor="middle" fontSize="7.5" fontWeight="bold" fill="#ffffff">
-                                            ดำเนินการตัดคู่
+                                        <rect x={W - 92} y={cy + 4} width={82} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
+                                        <text x={W - 51} y={cy + 15.5} textAnchor="middle" fontSize="7.3" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
+                                            {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัดคู่'}
                                         </text>
                                     </g>
                                 </g>
@@ -760,33 +786,38 @@ export function PnlVectorVisualizer({
                         {cutMatchOpportunity && sellHdgIdx >= 0 && (() => {
                             const cy = getSellRowY(sellHdgIdx) + 7;
                             return (
-                                <g onClick={(e) => e.stopPropagation()}>
+                                <g onClick={(e) => e.stopPropagation()} className={isCutInProgress ? 'animate-pulse' : undefined}>
                                     <rect
                                         x={4}
                                         y={cy}
                                         width={W - 8}
                                         height={26}
                                         rx={5}
-                                        fill="rgba(88, 28, 135, 0.34)"
-                                        stroke="rgba(192, 132, 252, 0.55)"
+                                        fill={isCutInProgress ? 'rgba(180, 83, 9, 0.28)' : 'rgba(88, 28, 135, 0.34)'}
+                                        stroke={isCutInProgress ? 'rgba(251, 191, 36, 0.65)' : 'rgba(192, 132, 252, 0.55)'}
                                         strokeWidth="1"
                                     />
-                                    <text x={11} y={cy + 11} fontSize="7.4" fontWeight="bold" fill="#f5d0fe">
-                                        ตัดคู่ {cutMatchOpportunity.oppLabel} ({cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG {cutMatchOpportunity.remHdgLot.toFixed(2)}L
+                                    <text x={11} y={cy + 11} fontSize="7.4" fontWeight="bold" fill={isCutInProgress ? '#fde68a' : '#f5d0fe'}>
+                                        {isCutInProgress
+                                            ? `กำลังดำเนินการตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L)...`
+                                            : `ตัดคู่ ${cutMatchOpportunity.oppLabel} (${cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG ${cutMatchOpportunity.remHdgLot.toFixed(2)}L`}
                                     </text>
                                     <text x={11} y={cy + 21} fontSize="7" fill="#cbd5e1">
-                                        ผลลัพธ์สุทธิ: {cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}{cutMatchOpportunity.netPairPnl.toFixed(1)} {currency}
+                                        {isCutInProgress
+                                            ? 'รอ EA ปิดออเดอร์และซิงค์สถานะ...'
+                                            : `ผลลัพธ์สุทธิ: ${cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}${cutMatchOpportunity.netPairPnl.toFixed(1)} ${currency}`}
                                     </text>
                                     <g
-                                        className="cursor-pointer"
+                                        className={isCutInProgress ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'}
                                         onClick={(e) => {
                                             e.stopPropagation();
+                                            if (isCutInProgress) return;
                                             setConfirmCutPair(cutMatchOpportunity);
                                         }}
                                     >
-                                        <rect x={W - 92} y={cy + 4} width={82} height={18} rx={4} fill="#a855f7" />
-                                        <text x={W - 51} y={cy + 15.5} textAnchor="middle" fontSize="7.5" fontWeight="bold" fill="#ffffff">
-                                            ดำเนินการตัดคู่
+                                        <rect x={W - 92} y={cy + 4} width={82} height={18} rx={4} fill={isCutInProgress ? '#475569' : '#a855f7'} />
+                                        <text x={W - 51} y={cy + 15.5} textAnchor="middle" fontSize="7.3" fontWeight="bold" fill={isCutInProgress ? '#cbd5e1' : '#ffffff'}>
+                                            {isCutInProgress ? 'กำลังดำเนินการ...' : 'ดำเนินการตัดคู่'}
                                         </text>
                                     </g>
                                 </g>
@@ -894,8 +925,10 @@ export function PnlVectorVisualizer({
                             <Button
                                 type="button"
                                 size="sm"
-                                disabled={sending || !onCutHedgePair}
+                                disabled={isCutInProgress || !onCutHedgePair}
                                 onClick={() => {
+                                    if (isCutInProgress) return;
+                                    setPendingCutTicket(confirmCutPair.oppTicket);
                                     if (onCutHedgePair) {
                                         onCutHedgePair(
                                             confirmCutPair.oppTicket,

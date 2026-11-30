@@ -2611,6 +2611,7 @@ function SmartEACockpitContent() {
                             isScanning={isWaitingFreshData}
                             chart={eaState?.chart}
                             sending={sending}
+                            isPendingAck={isPendingAck}
                             onCutHedgePair={(ticket, cutLot, oppLabel, remHdgLot) => {
                                 sendCommand(
                                     {
