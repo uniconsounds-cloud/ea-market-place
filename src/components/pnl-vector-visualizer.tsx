@@ -388,6 +388,47 @@ export function PnlVectorVisualizer({
     };
 
     const clampRatio = (v: number, scale: number) => Math.max(-1, Math.min(1, v / scale));
+
+    const cutGuide = (() => {
+        if (!cutMatchOpportunity) return null;
+        const isBuyHdg = cutMatchOpportunity.hdgSide === 'B';
+        const hdgY = isBuyHdg
+            ? buyHdgIdx >= 0
+                ? getBuyRowY(buyHdgIdx)
+                : null
+            : sellHdgIdx >= 0
+            ? getSellRowY(sellHdgIdx)
+            : null;
+        const oppIdx = isBuyHdg
+            ? sellDisplayRows.findIndex((r) => r.isTargetOppRow)
+            : buyDisplayRows.findIndex((r) => r.isTargetOppRow);
+        const oppY = oppIdx >= 0 ? (isBuyHdg ? getSellRowY(oppIdx) : getBuyRowY(oppIdx)) : null;
+        if (hdgY === null || oppY === null) return null;
+
+        const oppTipX = isBuyHdg
+            ? CX - clampRatio(cutMatchOpportunity.oppPnl, activeOrderScale) * HALF_SPAN
+            : CX + clampRatio(cutMatchOpportunity.oppPnl, activeOrderScale) * HALF_SPAN;
+        const hdgTipX = isBuyHdg
+            ? CX + clampRatio(cutMatchOpportunity.hdgPnl, activeOrderScale) * HALF_SPAN
+            : CX - clampRatio(cutMatchOpportunity.hdgPnl, activeOrderScale) * HALF_SPAN;
+
+        const cutMidX = (CX + oppTipX) / 2;
+        const dirSign = hdgTipX >= oppTipX ? 1 : -1;
+        const remSpan = Math.abs(hdgTipX - oppTipX);
+        const remMidX = remSpan >= 24 ? (oppTipX + hdgTipX) / 2 : oppTipX + dirSign * 14;
+
+        return {
+            hdgY,
+            oppY,
+            oppTipX,
+            hdgTipX,
+            cutMidX,
+            remMidX,
+            cutLotText: `${cutMatchOpportunity.cutLot.toFixed(2)}`,
+            remLotText: `${cutMatchOpportunity.remHdgLot.toFixed(2)}`,
+        };
+    })();
+
     const buyX = CX + clampRatio(buySum, maxMag) * HALF_SPAN;
     const sellX = CX - clampRatio(sellSum, maxMag) * HALF_SPAN;
 
@@ -597,25 +638,66 @@ export function PnlVectorVisualizer({
                         {buyDisplayRows.map((r, idx) => {
                             const y = getBuyRowY(idx);
                             const xEnd = CX + clampRatio(r.u, activeOrderScale) * HALF_SPAN;
-                            const isPairPulse = r.isHdgRow || r.isTargetOppRow;
+                            const showSplitHedge = Boolean(r.isHdgRow && cutGuide && cutMatchOpportunity?.hdgSide === 'B');
+                            const pulseOpp = Boolean(r.isTargetOppRow && cutGuide);
                             return (
-                                <g
-                                    key={`b-ord-${idx}`}
-                                    className={isPairPulse ? 'animate-pulse' : undefined}
-                                    style={isPairPulse ? { animationDuration: '1.6s' } : undefined}
-                                >
+                                <g key={`b-ord-${idx}`}>
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
-                                    <line
-                                        x1={CX}
-                                        y1={y}
-                                        x2={xEnd}
-                                        y2={y}
-                                        stroke={r.barColor}
-                                        strokeWidth={r.highlight || isPairPulse ? '4.8' : '4'}
-                                        strokeLinecap="round"
-                                        opacity={r.highlight || isPairPulse ? '0.98' : '0.85'}
-                                    />
-                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight || isPairPulse ? 'bold' : 'normal'} fill={r.nameColor}>
+                                    {showSplitHedge && cutGuide ? (
+                                        <>
+                                            {/* Steady surplus segment (remaining after cut) */}
+                                            <line
+                                                x1={cutGuide.oppTipX}
+                                                y1={y}
+                                                x2={xEnd}
+                                                y2={y}
+                                                stroke="#a855f7"
+                                                strokeWidth="4.8"
+                                                strokeLinecap="round"
+                                                opacity="0.92"
+                                            />
+                                            {/* Pulsing cut-matched segment */}
+                                            <line
+                                                x1={CX}
+                                                y1={y}
+                                                x2={cutGuide.oppTipX}
+                                                y2={y}
+                                                stroke="#e879f9"
+                                                strokeWidth="5"
+                                                strokeLinecap="round"
+                                                className="animate-pulse"
+                                                style={{ animationDuration: '1.5s' }}
+                                            />
+                                            <text x={cutGuide.cutMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#f5d0fe">
+                                                {cutGuide.cutLotText}
+                                            </text>
+                                            <text x={cutGuide.remMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#c4b5fd">
+                                                {cutGuide.remLotText}
+                                            </text>
+                                        </>
+                                    ) : (
+                                        <g
+                                            className={pulseOpp ? 'animate-pulse' : undefined}
+                                            style={pulseOpp ? { animationDuration: '1.5s' } : undefined}
+                                        >
+                                            <line
+                                                x1={CX}
+                                                y1={y}
+                                                x2={xEnd}
+                                                y2={y}
+                                                stroke={r.barColor}
+                                                strokeWidth={r.highlight || pulseOpp ? '4.8' : '4'}
+                                                strokeLinecap="round"
+                                                opacity={r.highlight || pulseOpp ? '0.98' : '0.85'}
+                                            />
+                                            {pulseOpp && cutGuide && (
+                                                <text x={cutGuide.cutMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#fda4af">
+                                                    {cutGuide.cutLotText}
+                                                </text>
+                                            )}
+                                        </g>
+                                    )}
+                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight || pulseOpp ? 'bold' : 'normal'} fill={r.nameColor}>
                                         {r.label} <tspan fill="#94a3b8">{r.lot.toFixed(2)}</tspan>
                                     </text>
                                     <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={r.u >= 0 ? '#34d399' : '#fb7185'}>
@@ -756,25 +838,66 @@ export function PnlVectorVisualizer({
                         {sellDisplayRows.map((r, idx) => {
                             const y = getSellRowY(idx);
                             const xEnd = CX - clampRatio(r.u, activeOrderScale) * HALF_SPAN;
-                            const isPairPulse = r.isHdgRow || r.isTargetOppRow;
+                            const showSplitHedge = Boolean(r.isHdgRow && cutGuide && cutMatchOpportunity?.hdgSide === 'S');
+                            const pulseOpp = Boolean(r.isTargetOppRow && cutGuide);
                             return (
-                                <g
-                                    key={`s-ord-${idx}`}
-                                    className={isPairPulse ? 'animate-pulse' : undefined}
-                                    style={isPairPulse ? { animationDuration: '1.6s' } : undefined}
-                                >
+                                <g key={`s-ord-${idx}`}>
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
-                                    <line
-                                        x1={CX}
-                                        y1={y}
-                                        x2={xEnd}
-                                        y2={y}
-                                        stroke={r.barColor}
-                                        strokeWidth={r.highlight || isPairPulse ? '4.8' : '4'}
-                                        strokeLinecap="round"
-                                        opacity={r.highlight || isPairPulse ? '0.98' : '0.85'}
-                                    />
-                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight || isPairPulse ? 'bold' : 'normal'} fill={r.nameColor}>
+                                    {showSplitHedge && cutGuide ? (
+                                        <>
+                                            {/* Steady surplus segment (remaining after cut) */}
+                                            <line
+                                                x1={cutGuide.oppTipX}
+                                                y1={y}
+                                                x2={xEnd}
+                                                y2={y}
+                                                stroke="#a855f7"
+                                                strokeWidth="4.8"
+                                                strokeLinecap="round"
+                                                opacity="0.92"
+                                            />
+                                            {/* Pulsing cut-matched segment */}
+                                            <line
+                                                x1={CX}
+                                                y1={y}
+                                                x2={cutGuide.oppTipX}
+                                                y2={y}
+                                                stroke="#e879f9"
+                                                strokeWidth="5"
+                                                strokeLinecap="round"
+                                                className="animate-pulse"
+                                                style={{ animationDuration: '1.5s' }}
+                                            />
+                                            <text x={cutGuide.cutMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#f5d0fe">
+                                                {cutGuide.cutLotText}
+                                            </text>
+                                            <text x={cutGuide.remMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#c4b5fd">
+                                                {cutGuide.remLotText}
+                                            </text>
+                                        </>
+                                    ) : (
+                                        <g
+                                            className={pulseOpp ? 'animate-pulse' : undefined}
+                                            style={pulseOpp ? { animationDuration: '1.5s' } : undefined}
+                                        >
+                                            <line
+                                                x1={CX}
+                                                y1={y}
+                                                x2={xEnd}
+                                                y2={y}
+                                                stroke={r.barColor}
+                                                strokeWidth={r.highlight || pulseOpp ? '4.8' : '4'}
+                                                strokeLinecap="round"
+                                                opacity={r.highlight || pulseOpp ? '0.98' : '0.85'}
+                                            />
+                                            {pulseOpp && cutGuide && (
+                                                <text x={cutGuide.cutMidX} y={y - 4.5} textAnchor="middle" fontSize="6.7" fontWeight="bold" fill="#fda4af">
+                                                    {cutGuide.cutLotText}
+                                                </text>
+                                            )}
+                                        </g>
+                                    )}
+                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight || pulseOpp ? 'bold' : 'normal'} fill={r.nameColor}>
                                         {r.label} <tspan fill="#94a3b8">{r.lot.toFixed(2)}</tspan>
                                     </text>
                                     <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={r.u >= 0 ? '#34d399' : '#fb7185'}>
@@ -824,6 +947,24 @@ export function PnlVectorVisualizer({
                             );
                         })()}
                     </g>
+
+                    {/* Thin vertical white projection line from target order tip to Hedge bar */}
+                    {cutGuide && (
+                        <g pointerEvents="none">
+                            <line
+                                x1={cutGuide.oppTipX}
+                                y1={cutGuide.oppY}
+                                x2={cutGuide.oppTipX}
+                                y2={cutGuide.hdgY}
+                                stroke="#ffffff"
+                                strokeWidth="0.9"
+                                strokeDasharray="2.5 2"
+                                opacity="0.85"
+                            />
+                            <circle cx={cutGuide.oppTipX} cy={cutGuide.hdgY} r="2" fill="#ffffff" opacity="0.9" />
+                            <circle cx={cutGuide.oppTipX} cy={cutGuide.oppY} r="1.8" fill="#ffffff" opacity="0.9" />
+                        </g>
+                    )}
 
                     {/* Floating Live Market Price Line overlaid at true relative price position */}
                     {bidY !== null && (
