@@ -343,34 +343,45 @@
 
 @keyframes sv-trend-flow-up {
   0% {
-    transform: translateY(48%);
+    transform: translateY(62%);
     opacity: 0;
   }
-  18% {
+  15% {
     opacity: 1;
   }
-  82% {
+  85% {
     opacity: 1;
   }
   100% {
-    transform: translateY(-48%);
+    transform: translateY(-62%);
     opacity: 0;
   }
 }
 
 @keyframes sv-trend-flow-down {
   0% {
-    transform: translateY(-48%);
+    transform: translateY(-62%);
     opacity: 0;
   }
-  18% {
+  15% {
     opacity: 1;
   }
-  82% {
+  85% {
     opacity: 1;
   }
   100% {
-    transform: translateY(48%);
+    transform: translateY(62%);
     opacity: 0;
+  }
+}
+
+@keyframes sv-trend-idle-scan {
+  0%, 100% {
+    transform: translateY(-28%);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(28%);
+    opacity: 0.9;
   }
 }

@@ -2092,30 +2092,32 @@ export default function SmartTacticalOverview({
                 <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[1.5px] sm:p-[2px]">
                     {/* Upper Row: 1/4 Left Trend Flow Conduit + 3/4 Right PnL Bar */}
                     <div className="my-0 flex-1 flex items-stretch gap-[1.5px] min-h-0">
-                        {/* Left (1 part): Vertical Trend Flow Conduit */}
+                        {/* Left (1 part): Vertical Trend Flow Conduit (3-5 Fading Comet Triangles when directional, Oscillating Scanner when NONE) */}
                         {(() => {
                             const tc = voteCouncil?.trend_council;
                             const tDir = tc?.direction === 'BUY' || tc?.direction === 'SELL' ? tc.direction : 'NONE';
                             const tStrength = Math.max(0, Math.min(5, tc?.yes_w ?? 0));
-                            const flowDurations = [2.6, 2.6, 2.0, 1.45, 1.05, 0.72];
-                            const flowDur = flowDurations[tStrength] ?? 2.0;
+                            const flowDurations = [2.2, 2.2, 1.75, 1.35, 1.0, 0.72];
+                            const flowDur = flowDurations[tStrength] ?? 1.75;
                             const isBuyTrend = tDir === 'BUY' && tStrength > 0;
                             const isSellTrend = tDir === 'SELL' && tStrength > 0;
-                            const activeCount = Math.max(0, tStrength);
+                            // 3 triangles for strength 1-2, 4 for 3-4, 5 for strength 5
+                            const trainCount = tStrength >= 5 ? 5 : tStrength >= 3 ? 4 : 3;
+                            const trailOpacities = [1.0, 0.66, 0.38, 0.2, 0.1];
 
                             return (
                                 <div
                                     title={
                                         tDir !== 'NONE'
                                             ? `สัญญาณเทรน: ${tDir} ความแรง ${tStrength}/5`
-                                            : 'สัญญาณเทรน: รอทิศทาง (0/5)'
+                                            : 'สัญญาณเทรน: กำลังสแกนหาทิศทาง (0/5)'
                                     }
                                     className={`flex-1 min-w-[8px] max-w-[16px] sm:max-w-[24px] relative rounded-full border overflow-hidden shadow-inner ${
                                         isBuyTrend
                                             ? 'border-emerald-500/45 bg-gradient-to-t from-emerald-950/90 via-emerald-900/35 to-cyan-950/80'
                                             : isSellTrend
                                             ? 'border-rose-500/45 bg-gradient-to-b from-rose-950/90 via-rose-900/35 to-orange-950/80'
-                                            : 'border-slate-800 bg-slate-950/90'
+                                            : 'border-cyan-500/25 bg-gradient-to-b from-slate-950 via-slate-900/70 to-slate-950'
                                     }`}
                                 >
                                     {(isBuyTrend || isSellTrend) && (
@@ -2129,53 +2131,62 @@ export default function SmartTacticalOverview({
                                         />
                                     )}
 
-                                    {activeCount > 0 && (isBuyTrend || isSellTrend) ? (
-                                        Array.from({ length: activeCount }).map((_, idx) => {
-                                            const delaySec = -((idx * flowDur) / activeCount);
+                                    {isBuyTrend || isSellTrend ? (
+                                        /* Two staggered comet trains of 3-5 triangles with bright leader + fading trailers */
+                                        [0, 1].map((trainIdx) => {
+                                            const delaySec = trainIdx === 0 ? 0 : -(flowDur / 2);
                                             return (
                                                 <div
-                                                    key={`tflow-${idx}`}
+                                                    key={`ttrain-${trainIdx}`}
                                                     style={{
                                                         animation: `${
                                                             isBuyTrend ? 'sv-trend-flow-up' : 'sv-trend-flow-down'
                                                         } ${flowDur}s linear ${delaySec.toFixed(2)}s infinite`,
                                                     }}
-                                                    className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                                                    className={`pointer-events-none absolute inset-0 flex items-center justify-center gap-[2px] ${
+                                                        isBuyTrend ? 'flex-col' : 'flex-col-reverse'
+                                                    }`}
                                                 >
-                                                    <svg
-                                                        viewBox="0 0 10 8"
-                                                        className={`w-1.5 h-1.5 sm:w-2 sm:h-2 ${
-                                                            isBuyTrend
-                                                                ? 'text-emerald-300 drop-shadow-[0_0_4px_rgba(52,211,153,0.9)]'
-                                                                : 'text-rose-300 drop-shadow-[0_0_4px_rgba(251,113,133,0.9)]'
-                                                        }`}
-                                                    >
-                                                        {isBuyTrend ? (
-                                                            <path
-                                                                d="M1.5 6.5 L5 2 L8.5 6.5"
-                                                                fill="none"
-                                                                stroke="currentColor"
-                                                                strokeWidth="2"
-                                                                strokeLinecap="round"
-                                                                strokeLinejoin="round"
-                                                            />
-                                                        ) : (
-                                                            <path
-                                                                d="M1.5 1.5 L5 6 L8.5 1.5"
-                                                                fill="none"
-                                                                stroke="currentColor"
-                                                                strokeWidth="2"
-                                                                strokeLinecap="round"
-                                                                strokeLinejoin="round"
-                                                            />
-                                                        )}
-                                                    </svg>
+                                                    {Array.from({ length: trainCount }).map((_, ti) => {
+                                                        const op = trailOpacities[ti] ?? 0.1;
+                                                        const isLeader = ti === 0;
+                                                        return (
+                                                            <svg
+                                                                key={`tri-${trainIdx}-${ti}`}
+                                                                viewBox="0 0 10 9"
+                                                                style={{ opacity: op }}
+                                                                className={`${
+                                                                    isLeader ? 'w-2 h-2 sm:w-2.5 sm:h-2.5' : 'w-1.5 h-1.5 sm:w-2 sm:h-2'
+                                                                } shrink-0 ${
+                                                                    isBuyTrend
+                                                                        ? isLeader
+                                                                            ? 'text-emerald-200 drop-shadow-[0_0_5px_rgba(52,211,153,1)]'
+                                                                            : 'text-emerald-400'
+                                                                        : isLeader
+                                                                        ? 'text-rose-200 drop-shadow-[0_0_5px_rgba(251,113,133,1)]'
+                                                                        : 'text-rose-400'
+                                                                }`}
+                                                            >
+                                                                {isBuyTrend ? (
+                                                                    <polygon points="5,0.5 9.5,8.5 0.5,8.5" fill="currentColor" />
+                                                                ) : (
+                                                                    <polygon points="0.5,0.5 9.5,0.5 5,8.5" fill="currentColor" />
+                                                                )}
+                                                            </svg>
+                                                        );
+                                                    })}
                                                 </div>
                                             );
                                         })
                                     ) : (
-                                        <div className="absolute inset-0 flex items-center justify-center">
-                                            <span className="w-1 h-1 rounded-full bg-slate-600/80" />
+                                        /* Neutral / No Direction Yet: Smooth oscillating scanner pulse */
+                                        <div
+                                            style={{ animation: 'sv-trend-idle-scan 2.2s ease-in-out infinite' }}
+                                            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1"
+                                        >
+                                            <span className="w-1 h-1 rounded-full bg-cyan-400/35" />
+                                            <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-cyan-300/85 shadow-[0_0_6px_rgba(34,211,238,0.85)]" />
+                                            <span className="w-1 h-1 rounded-full bg-cyan-400/35" />
                                         </div>
                                     )}
                                 </div>
