@@ -19,6 +19,15 @@ interface ExtendedOrderItem extends ChartOrderItem {
     h?: boolean;
 }
 
+type ConfirmHedgeState =
+    | { kind: 'TRIGGER_NOW' }
+    | { kind: 'RESUME_TRADING' }
+    | { kind: 'CLOSE_ALL_BASKET' }
+    | { kind: 'CLOSE_HEDGE_PCT'; pct: number; estLot: number; estPnl: number }
+    | { kind: 'CLOSE_HEDGE_LOT'; lot: number; estPnl: number }
+    | { kind: 'CUT_WORST'; order: ExtendedOrderItem | null; matchHedge: boolean }
+    | { kind: 'CUT_TICKET'; order: ExtendedOrderItem; matchHedge: boolean };
+
 interface HedgeShieldPanelProps {
     currency: string;
     balance: number;
@@ -64,7 +73,7 @@ export default function HedgeShieldPanel({
     const [draftEnabled, setDraftEnabled] = useState<boolean>(enableAutoHedge);
     const [draftDd, setDraftDd] = useState<number>(hedgeDdPercent || 15);
     const [draftPauseAfter, setDraftPauseAfter] = useState<boolean>(pauseAfterHedge);
-    const [confirmAction, setConfirmAction] = useState<'TRIGGER_NOW' | 'RESUME_TRADING' | 'CLOSE_ALL_BASKET' | null>(null);
+    const [confirmAction, setConfirmAction] = useState<ConfirmHedgeState | null>(null);
     const [customLot, setCustomLot] = useState<string>('0.05');
     const [cutWithMatchHedge, setCutWithMatchHedge] = useState<boolean>(true);
     const [showOrderList, setShowOrderList] = useState<boolean>(false);
@@ -189,7 +198,7 @@ export default function HedgeShieldPanel({
                                     variant="outline"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        setConfirmAction('TRIGGER_NOW');
+                                        setConfirmAction({ kind: 'TRIGGER_NOW' });
                                     }}
                                     className="h-7 px-2.5 font-mono text-[10px] sm:text-[11px] font-bold border-amber-500/55 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                                 >
@@ -387,12 +396,16 @@ export default function HedgeShieldPanel({
                                             size="sm"
                                             disabled={sending}
                                             variant="outline"
-                                            onClick={() =>
-                                                onHedgeAction(
-                                                    { hedge_action: 'CLOSE_HEDGE_PARTIAL', hedge_action_pct: pct },
-                                                    `สั่งปิดไม้ Hedge ${pct}% แล้ว`
-                                                )
-                                            }
+                                            onClick={() => {
+                                                const estLot = Math.max(0.01, Math.round(hedgeLot * (pct / 100) * 100) / 100);
+                                                const ratio = hedgeLot > 0 ? Math.min(1, estLot / hedgeLot) : pct / 100;
+                                                setConfirmAction({
+                                                    kind: 'CLOSE_HEDGE_PCT',
+                                                    pct,
+                                                    estLot: Math.min(hedgeLot, estLot),
+                                                    estPnl: hedgePnl * ratio,
+                                                });
+                                            }}
                                             className="h-9 text-xs font-bold border-cyan-500/40 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20"
                                         >
                                             ปิด {pct}%
@@ -416,12 +429,15 @@ export default function HedgeShieldPanel({
                                         disabled={sending}
                                         variant="outline"
                                         onClick={() => {
-                                            const lotVal = parseFloat(customLot) || 0;
-                                            if (lotVal <= 0) return;
-                                            onHedgeAction(
-                                                { hedge_action: 'CLOSE_HEDGE_PARTIAL', hedge_action_lot: lotVal },
-                                                `สั่งปิด Hedge จำนวน ${lotVal.toFixed(2)} lot แล้ว`
-                                            );
+                                            const rawLot = parseFloat(customLot) || 0;
+                                            if (rawLot <= 0) return;
+                                            const lot = Math.min(hedgeLot, rawLot);
+                                            const ratio = hedgeLot > 0 ? Math.min(1, lot / hedgeLot) : 1;
+                                            setConfirmAction({
+                                                kind: 'CLOSE_HEDGE_LOT',
+                                                lot,
+                                                estPnl: hedgePnl * ratio,
+                                            });
                                         }}
                                         className="h-9 flex-1 text-xs font-bold border-slate-600 text-slate-200"
                                     >
@@ -455,14 +471,11 @@ export default function HedgeShieldPanel({
                                         disabled={sending}
                                         variant="outline"
                                         onClick={() =>
-                                            onHedgeAction(
-                                                {
-                                                    hedge_action: 'CUT_STUCK_ORDER',
-                                                    hedge_action_ticket: 0,
-                                                    hedge_close_match: cutWithMatchHedge,
-                                                },
-                                                'สั่งตัดไม้ที่ติดลบหนักที่สุดแล้ว'
-                                            )
+                                            setConfirmAction({
+                                                kind: 'CUT_WORST',
+                                                order: stuckOrders[0] || null,
+                                                matchHedge: cutWithMatchHedge,
+                                            })
                                         }
                                         className="h-9 text-xs font-bold border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
                                     >
@@ -504,14 +517,11 @@ export default function HedgeShieldPanel({
                                                         disabled={sending || !ord.tk}
                                                         variant="outline"
                                                         onClick={() =>
-                                                            onHedgeAction(
-                                                                {
-                                                                    hedge_action: 'CUT_STUCK_ORDER',
-                                                                    hedge_action_ticket: ord.tk,
-                                                                    hedge_close_match: cutWithMatchHedge,
-                                                                },
-                                                                `สั่งตัดไม้ #${ord.tk} (${ord.l.toFixed(2)} lot) แล้ว`
-                                                            )
+                                                            setConfirmAction({
+                                                                kind: 'CUT_TICKET',
+                                                                order: ord,
+                                                                matchHedge: cutWithMatchHedge,
+                                                            })
                                                         }
                                                         className="h-7 px-2 text-[10px] border-rose-500/40 text-rose-200 hover:bg-rose-500/20 shrink-0"
                                                     >
@@ -531,7 +541,7 @@ export default function HedgeShieldPanel({
                                     size="sm"
                                     disabled={sending}
                                     variant="destructive"
-                                    onClick={() => setConfirmAction('CLOSE_ALL_BASKET')}
+                                    onClick={() => setConfirmAction({ kind: 'CLOSE_ALL_BASKET' })}
                                     className="w-full h-9 text-xs font-bold"
                                 >
                                     <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />
@@ -558,7 +568,7 @@ export default function HedgeShieldPanel({
                                     type="button"
                                     size="sm"
                                     disabled={sending}
-                                    onClick={() => setConfirmAction('RESUME_TRADING')}
+                                    onClick={() => setConfirmAction({ kind: 'RESUME_TRADING' })}
                                     className="h-9 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
                                 >
                                     <Play className="w-3.5 h-3.5 mr-1.5" />
@@ -569,7 +579,7 @@ export default function HedgeShieldPanel({
                                     size="sm"
                                     disabled={sending}
                                     variant="destructive"
-                                    onClick={() => setConfirmAction('CLOSE_ALL_BASKET')}
+                                    onClick={() => setConfirmAction({ kind: 'CLOSE_ALL_BASKET' })}
                                     className="h-9 text-xs font-bold"
                                 >
                                     ปิดรวบทั้งหมดเริ่มรอบใหม่
@@ -580,133 +590,264 @@ export default function HedgeShieldPanel({
                 </div>
             )}
 
-            {/* Unified Confirmation Modal for Critical Hedge Actions */}
+            {/* Unified Confirmation Modal for All Critical Hedge & Unwind Actions */}
             <Dialog open={confirmAction !== null} onOpenChange={(open) => !open && setConfirmAction(null)}>
-                <DialogContent
-                    className={`bg-[#060b16] text-slate-100 max-w-sm w-[94vw] p-4 rounded-2xl ${
-                        confirmAction === 'CLOSE_ALL_BASKET'
-                            ? 'border border-rose-500/50 shadow-[0_0_40px_rgba(244,63,94,0.2)]'
-                            : confirmAction === 'RESUME_TRADING'
-                            ? 'border border-emerald-500/50 shadow-[0_0_40px_rgba(16,185,129,0.2)]'
-                            : 'border border-amber-500/40 shadow-[0_0_40px_rgba(245,158,11,0.2)]'
-                    }`}
-                >
-                    <DialogHeader>
-                        <DialogTitle
-                            className={`flex items-center gap-2 font-mono text-sm ${
-                                confirmAction === 'CLOSE_ALL_BASKET'
-                                    ? 'text-rose-300'
-                                    : confirmAction === 'RESUME_TRADING'
-                                    ? 'text-emerald-300'
-                                    : 'text-amber-300'
+                {confirmAction && (() => {
+                    const kind = confirmAction.kind;
+                    const isDanger = kind === 'CLOSE_ALL_BASKET';
+                    const isResume = kind === 'RESUME_TRADING';
+                    const isCloseHedge = kind === 'CLOSE_HEDGE_PCT' || kind === 'CLOSE_HEDGE_LOT';
+                    const isCut = kind === 'CUT_WORST' || kind === 'CUT_TICKET';
+
+                    const cutOrder = isCut ? confirmAction.order : null;
+                    const cutMatch = isCut ? confirmAction.matchHedge : false;
+                    const matchHedgeLot = cutOrder && cutMatch ? Math.min(hedgeLot, cutOrder.l) : 0;
+                    const matchHedgeRatio = hedgeLot > 0 ? Math.min(1, matchHedgeLot / hedgeLot) : 0;
+                    const matchHedgePnl = hedgePnl * matchHedgeRatio;
+
+                    return (
+                        <DialogContent
+                            className={`bg-[#060b16] text-slate-100 max-w-sm w-[94vw] p-4 rounded-2xl ${
+                                isDanger
+                                    ? 'border border-rose-500/50 shadow-[0_0_40px_rgba(244,63,94,0.2)]'
+                                    : isResume
+                                    ? 'border border-emerald-500/50 shadow-[0_0_40px_rgba(16,185,129,0.2)]'
+                                    : isCloseHedge
+                                    ? 'border border-cyan-500/50 shadow-[0_0_40px_rgba(6,182,212,0.2)]'
+                                    : 'border border-amber-500/40 shadow-[0_0_40px_rgba(245,158,11,0.2)]'
                             }`}
                         >
-                            {confirmAction === 'CLOSE_ALL_BASKET' ? (
-                                <AlertTriangle className="w-4 h-4 shrink-0" />
-                            ) : confirmAction === 'RESUME_TRADING' ? (
-                                <Play className="w-4 h-4 shrink-0" />
-                            ) : (
-                                <Lock className="w-4 h-4 shrink-0" />
-                            )}
-                            {confirmAction === 'CLOSE_ALL_BASKET'
-                                ? 'ยืนยันปิดรวบทั้งหมดเริ่มรอบใหม่'
-                                : confirmAction === 'RESUME_TRADING'
-                                ? 'ยืนยันเปิดระบบเทรดต่อ (Resume)'
-                                : 'ยืนยันสั่งล็อก Hedge ทันที'}
-                        </DialogTitle>
-                        <DialogDescription className="text-xs text-slate-300">
-                            {confirmAction === 'CLOSE_ALL_BASKET'
-                                ? 'ระบบจะปิดออเดอร์ที่เปิดอยู่ทั้งหมดทันทีตามราคาตลาดปัจจุบัน รับรู้กำไร/ขาดทุนจริงของรอบ แล้วเริ่มรอบใหม่'
-                                : confirmAction === 'RESUME_TRADING'
-                                ? 'ระบบจะปลดล็อกสถานะพักและกลับมาเปิด/บริหารไม้กริดต่อจากจุดปัจจุบัน (หาก DD ยังเกินเกณฑ์ Auto Hedge ระบบอาจเข้า Hedge ใหม่ได้)'
-                                : 'ระบบจะเปิดไม้ Hedge ทันทีเพื่อล็อก Net Lot ให้สมดุล (≈ 0) และหยุดความเสี่ยงชั่วคราว'}
-                        </DialogDescription>
-                    </DialogHeader>
+                            <DialogHeader>
+                                <DialogTitle
+                                    className={`flex items-center gap-2 font-mono text-sm ${
+                                        isDanger
+                                            ? 'text-rose-300'
+                                            : isResume
+                                            ? 'text-emerald-300'
+                                            : isCloseHedge
+                                            ? 'text-cyan-300'
+                                            : 'text-amber-300'
+                                    }`}
+                                >
+                                    {isDanger ? (
+                                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                                    ) : isResume ? (
+                                        <Play className="w-4 h-4 shrink-0" />
+                                    ) : isCloseHedge ? (
+                                        <Unlock className="w-4 h-4 shrink-0" />
+                                    ) : isCut ? (
+                                        <Scissors className="w-4 h-4 shrink-0" />
+                                    ) : (
+                                        <Lock className="w-4 h-4 shrink-0" />
+                                    )}
+                                    {kind === 'CLOSE_ALL_BASKET'
+                                        ? 'ยืนยันปิดรวบทั้งหมดเริ่มรอบใหม่'
+                                        : kind === 'RESUME_TRADING'
+                                        ? 'ยืนยันเปิดระบบเทรดต่อ (Resume)'
+                                        : kind === 'CLOSE_HEDGE_PCT'
+                                        ? `ยืนยันปิดไม้ Hedge ${confirmAction.pct}%`
+                                        : kind === 'CLOSE_HEDGE_LOT'
+                                        ? `ยืนยันปิดไม้ Hedge ${confirmAction.lot.toFixed(2)} Lot`
+                                        : kind === 'CUT_WORST'
+                                        ? 'ยืนยันตัดไม้ที่ติดลบหนักที่สุด'
+                                        : kind === 'CUT_TICKET'
+                                        ? `ยืนยันตัดไม้ #${confirmAction.order.tk}`
+                                        : 'ยืนยันสั่งล็อก Hedge ทันที'}
+                                </DialogTitle>
+                                <DialogDescription className="text-xs text-slate-300">
+                                    {kind === 'CLOSE_ALL_BASKET'
+                                        ? 'ระบบจะปิดออเดอร์ที่เปิดอยู่ทั้งหมดทันทีตามราคาตลาดปัจจุบัน รับรู้กำไร/ขาดทุนจริงของรอบ แล้วเริ่มรอบใหม่'
+                                        : kind === 'RESUME_TRADING'
+                                        ? 'ระบบจะปลดล็อกสถานะพักและกลับมาเปิด/บริหารไม้กริดต่อจากจุดปัจจุบัน (หาก DD ยังเกินเกณฑ์ Auto Hedge ระบบอาจเข้า Hedge ใหม่ได้)'
+                                        : isCloseHedge
+                                        ? 'ปิดทำกำไร/ลดขนาดไม้ Hedge บางส่วนหรือทั้งหมด (ความสมดุล Net Lot จะเปลี่ยนตาม Lot ที่ปิด)'
+                                        : isCut
+                                        ? 'ตัดปิดไม้ที่ติดลบออกจากกริดเพื่อลดภาระพอร์ต'
+                                        : 'ระบบจะเปิดไม้ Hedge ทันทีเพื่อล็อก Net Lot ให้สมดุล (≈ 0) และหยุดความเสี่ยงชั่วคราว'}
+                                </DialogDescription>
+                            </DialogHeader>
 
-                    <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950/80 p-3 font-mono text-center my-1">
-                        <div>
-                            <div className="text-[10px] text-slate-400">ราคาปัจจุบัน</div>
-                            <div className="text-sm font-extrabold text-cyan-300 tabular-nums mt-0.5">
-                                {currentBid > 0 ? currentBid.toFixed(digits) : '--'}
+                            {/* Market & PnL Snapshot */}
+                            <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950/80 p-2.5 font-mono text-center">
+                                <div>
+                                    <div className="text-[10px] text-slate-400">ราคาปัจจุบัน</div>
+                                    <div className="text-sm font-extrabold text-cyan-300 tabular-nums mt-0.5">
+                                        {currentBid > 0 ? currentBid.toFixed(digits) : '--'}
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="text-[10px] text-slate-400">PnL พอร์ตรวม</div>
+                                    <div
+                                        className={`text-sm font-extrabold tabular-nums mt-0.5 ${
+                                            cyclePnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                        }`}
+                                    >
+                                        {cyclePnl >= 0 ? '+' : ''}
+                                        {cyclePnl.toFixed(2)} {currency}
+                                    </div>
+                                </div>
                             </div>
-                        </div>
-                        <div>
-                            <div className="text-[10px] text-slate-400">PnL ปัจจุบัน</div>
-                            <div
-                                className={`text-sm font-extrabold tabular-nums mt-0.5 ${
-                                    cyclePnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                                }`}
-                            >
-                                {cyclePnl >= 0 ? '+' : ''}
-                                {cyclePnl.toFixed(2)} {currency}
-                            </div>
-                        </div>
-                    </div>
 
-                    <div className="text-[11px] font-mono text-slate-400 text-center">
-                        ไม้ที่เปิดอยู่ตอนนี้: <strong className="text-slate-200">{openPos} ไม้</strong>
-                    </div>
+                            {/* Action-Specific Breakdown */}
+                            {isCloseHedge && (() => {
+                                const closeLot = kind === 'CLOSE_HEDGE_PCT' ? confirmAction.estLot : confirmAction.lot;
+                                const closePnl = confirmAction.estPnl;
+                                const remainLot = Math.max(0, hedgeLot - closeLot);
+                                return (
+                                    <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-2.5 space-y-1.5 font-mono text-[11px]">
+                                        <div className="flex justify-between">
+                                            <span className="text-slate-400">ไม้ Hedge ที่จะปิด:</span>
+                                            <strong className={hedgeSide === 'BUY' ? 'text-sky-300' : 'text-orange-300'}>
+                                                {hedgeSide} {closeLot.toFixed(2)} lot
+                                            </strong>
+                                        </div>
+                                        <div className="flex justify-between">
+                                            <span className="text-slate-400">กำไร/ขาดทุนส่วนที่ปิด (~):</span>
+                                            <strong className={closePnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                                                {fmtMoney(closePnl)}
+                                            </strong>
+                                        </div>
+                                        <div className="flex justify-between pt-1 border-t border-cyan-500/20">
+                                            <span className="text-slate-400">Hedge คงเหลือหลังปิด:</span>
+                                            <strong className="text-slate-100">{remainLot.toFixed(2)} lot</strong>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
-                    <DialogFooter className="flex-row gap-2 sm:justify-end mt-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setConfirmAction(null)}
-                            className="flex-1 sm:flex-none border-slate-700 text-slate-300 text-xs"
-                        >
-                            ยกเลิก
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            disabled={sending}
-                            onClick={() => {
-                                if (confirmAction === 'CLOSE_ALL_BASKET') {
-                                    onHedgeAction(
-                                        { hedge_action: 'CLOSE_ALL_BASKET' },
-                                        'สั่งปิดรวบทั้งหมดเพื่อเริ่มรอบใหม่แล้ว'
-                                    );
-                                } else if (confirmAction === 'RESUME_TRADING') {
-                                    onHedgeAction(
-                                        { hedge_action: 'RESUME_TRADING' },
-                                        'เปิดระบบกลับมาเทรดต่อเรียบร้อยแล้ว'
-                                    );
-                                } else if (confirmAction === 'TRIGGER_NOW') {
-                                    onHedgeAction(
-                                        { hedge_action: 'TRIGGER_NOW' },
-                                        'สั่งล็อก Hedge Shield ทันทีแล้ว (Net Lot = 0)'
-                                    );
-                                }
-                                setConfirmAction(null);
-                            }}
-                            className={`flex-1 sm:flex-none font-bold text-xs ${
-                                confirmAction === 'CLOSE_ALL_BASKET'
-                                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                                    : confirmAction === 'RESUME_TRADING'
-                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                            }`}
-                        >
-                            {confirmAction === 'CLOSE_ALL_BASKET' ? (
-                                <>
-                                    <AlertTriangle className="w-3.5 h-3.5 mr-1" />
-                                    ยืนยันปิดรวบทั้งหมด
-                                </>
-                            ) : confirmAction === 'RESUME_TRADING' ? (
-                                <>
-                                    <Play className="w-3.5 h-3.5 mr-1" />
-                                    ยืนยันเปิดเทรดต่อ
-                                </>
-                            ) : (
-                                <>
-                                    <Lock className="w-3.5 h-3.5 mr-1" />
-                                    ยืนยัน Hedge ทันที
-                                </>
+                            {isCut && cutOrder && (
+                                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 space-y-1.5 font-mono text-[11px]">
+                                    <div className="flex justify-between">
+                                        <span className="text-slate-400">ไม้ค้างที่จะตัด:</span>
+                                        <strong className={cutOrder.t === 'B' ? 'text-sky-300' : 'text-orange-300'}>
+                                            {cutOrder.t === 'B' ? 'BUY' : 'SELL'} {cutOrder.l.toFixed(2)} lot @ {cutOrder.p.toFixed(digits)}
+                                        </strong>
+                                    </div>
+                                    <div className="flex justify-between">
+                                        <span className="text-slate-400">PnL ของไม้นี้:</span>
+                                        <strong className={(cutOrder.u ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                                            {fmtMoney(cutOrder.u ?? 0)}
+                                        </strong>
+                                    </div>
+                                    <div className="flex justify-between pt-1 border-t border-amber-500/20">
+                                        <span className="text-slate-400">ไม้ Hedge คู่กัน:</span>
+                                        <strong className={cutMatch ? 'text-cyan-200' : 'text-slate-400'}>
+                                            {cutMatch
+                                                ? `ปิด ${hedgeSide} ${matchHedgeLot.toFixed(2)} lot (${fmtMoney(matchHedgePnl)})`
+                                                : 'ไม่ปิด Hedge (ตัดเฉพาะไม้ค้าง)'}
+                                        </strong>
+                                    </div>
+                                </div>
                             )}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
+
+                            {(kind === 'TRIGGER_NOW' || kind === 'RESUME_TRADING' || kind === 'CLOSE_ALL_BASKET') && (
+                                <div className="text-[11px] font-mono text-slate-400 text-center">
+                                    ไม้ที่เปิดอยู่ตอนนี้: <strong className="text-slate-200">{openPos} ไม้</strong>
+                                </div>
+                            )}
+
+                            <DialogFooter className="flex-row gap-2 sm:justify-end mt-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setConfirmAction(null)}
+                                    className="flex-1 sm:flex-none border-slate-700 text-slate-300 text-xs"
+                                >
+                                    ยกเลิก
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={sending}
+                                    onClick={() => {
+                                        if (kind === 'CLOSE_ALL_BASKET') {
+                                            onHedgeAction(
+                                                { hedge_action: 'CLOSE_ALL_BASKET' },
+                                                'สั่งปิดรวบทั้งหมดเพื่อเริ่มรอบใหม่แล้ว'
+                                            );
+                                        } else if (kind === 'RESUME_TRADING') {
+                                            onHedgeAction(
+                                                { hedge_action: 'RESUME_TRADING' },
+                                                'เปิดระบบกลับมาเทรดต่อเรียบร้อยแล้ว'
+                                            );
+                                        } else if (kind === 'TRIGGER_NOW') {
+                                            onHedgeAction(
+                                                { hedge_action: 'TRIGGER_NOW' },
+                                                'สั่งล็อก Hedge Shield ทันทีแล้ว (Net Lot = 0)'
+                                            );
+                                        } else if (kind === 'CLOSE_HEDGE_PCT') {
+                                            onHedgeAction(
+                                                { hedge_action: 'CLOSE_HEDGE_PARTIAL', hedge_action_pct: confirmAction.pct },
+                                                `สั่งปิดไม้ Hedge ${confirmAction.pct}% แล้ว`
+                                            );
+                                        } else if (kind === 'CLOSE_HEDGE_LOT') {
+                                            onHedgeAction(
+                                                { hedge_action: 'CLOSE_HEDGE_PARTIAL', hedge_action_lot: confirmAction.lot },
+                                                `สั่งปิด Hedge จำนวน ${confirmAction.lot.toFixed(2)} lot แล้ว`
+                                            );
+                                        } else if (kind === 'CUT_WORST') {
+                                            onHedgeAction(
+                                                {
+                                                    hedge_action: 'CUT_STUCK_ORDER',
+                                                    hedge_action_ticket: 0,
+                                                    hedge_close_match: confirmAction.matchHedge,
+                                                },
+                                                'สั่งตัดไม้ที่ติดลบหนักที่สุดแล้ว'
+                                            );
+                                        } else if (kind === 'CUT_TICKET') {
+                                            onHedgeAction(
+                                                {
+                                                    hedge_action: 'CUT_STUCK_ORDER',
+                                                    hedge_action_ticket: confirmAction.order.tk,
+                                                    hedge_close_match: confirmAction.matchHedge,
+                                                },
+                                                `สั่งตัดไม้ #${confirmAction.order.tk} (${confirmAction.order.l.toFixed(2)} lot) แล้ว`
+                                            );
+                                        }
+                                        setConfirmAction(null);
+                                    }}
+                                    className={`flex-1 sm:flex-none font-bold text-xs ${
+                                        isDanger
+                                            ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                                            : isResume
+                                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                            : isCloseHedge
+                                            ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
+                                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                    }`}
+                                >
+                                    {isDanger ? (
+                                        <>
+                                            <AlertTriangle className="w-3.5 h-3.5 mr-1" />
+                                            ยืนยันปิดรวบทั้งหมด
+                                        </>
+                                    ) : isResume ? (
+                                        <>
+                                            <Play className="w-3.5 h-3.5 mr-1" />
+                                            ยืนยันเปิดเทรดต่อ
+                                        </>
+                                    ) : isCloseHedge ? (
+                                        <>
+                                            <Unlock className="w-3.5 h-3.5 mr-1" />
+                                            ยืนยันปิด Hedge
+                                        </>
+                                    ) : isCut ? (
+                                        <>
+                                            <Scissors className="w-3.5 h-3.5 mr-1" />
+                                            ยืนยันตัดไม้นี้
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Lock className="w-3.5 h-3.5 mr-1" />
+                                            ยืนยัน Hedge ทันที
+                                        </>
+                                    )}
+                                </Button>
+                            </DialogFooter>
+                        </DialogContent>
+                    );
+                })()}
             </Dialog>
         </div>
     );
