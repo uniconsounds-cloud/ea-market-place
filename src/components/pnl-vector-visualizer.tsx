@@ -2,7 +2,16 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Radar, GitCommitHorizontal, ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter,
+} from '@/components/ui/dialog';
+import { Radar, GitCommitHorizontal, ChevronDown, Scissors } from 'lucide-react';
 import type { SmartChartData } from './smart-vortex-chart';
 import { isGoldMarketOpen } from '@/lib/gold-market';
 
@@ -15,6 +24,8 @@ interface PnlVectorVisualizerProps {
     isScanning?: boolean;
     chart: SmartChartData | null | undefined;
     mode?: 'all' | 'modelA' | 'modelB';
+    sending?: boolean;
+    onCutHedgePair?: (ticket: number, cutLot: number, oppLabel: string, remHdgLot: number) => void;
 }
 
 export function PnlVectorVisualizer({
@@ -26,11 +37,27 @@ export function PnlVectorVisualizer({
     isScanning = false,
     chart,
     mode = 'all',
+    sending = false,
+    onCutHedgePair,
 }: PnlVectorVisualizerProps) {
     const [bidOffset, setBidOffset] = useState(0);
     const [modelAExpanded, setModelAExpanded] = useState(false);
     const [buyCollapsed, setBuyCollapsed] = useState(false);
     const [sellCollapsed, setSellCollapsed] = useState(false);
+    const [confirmCutPair, setConfirmCutPair] = useState<{
+        hdgSide: 'B' | 'S';
+        hdgLabel: string;
+        hdgLot: number;
+        hdgPnl: number;
+        oppTicket: number;
+        oppLabel: string;
+        oppLot: number;
+        oppPnl: number;
+        cutLot: number;
+        remHdgLot: number;
+        remOppLot: number;
+        netPairPnl: number;
+    } | null>(null);
     const [marketOpen, setMarketOpen] = useState<boolean>(() => isGoldMarketOpen());
     const digits = chart?.digits ?? 2;
     const rawBid = chart?.bid ?? 0;
@@ -127,7 +154,77 @@ export function PnlVectorVisualizer({
         nameColor: string;
         barColor: string;
         highlight: boolean;
+        isHdgRow: boolean;
+        isTargetOppRow: boolean;
     };
+
+    // Detect Hedge Cut-Match Opportunity:
+    // If a Hedge order has positive PnL > abs(worst losing Grid order on the opposite side)
+    const cutMatchOpportunity = useMemo(() => {
+        const allOrders = (chart?.orders || []).filter((o) => o.t === 'B' || o.t === 'S') as Array<{
+            tk?: number;
+            t: 'B' | 'S';
+            p: number;
+            l: number;
+            u?: number;
+            h?: boolean;
+            x?: boolean;
+        }>;
+        const positiveHedges = allOrders
+            .filter((o) => Boolean(o.h) && (o.u ?? 0) > 0)
+            .sort((a, b) => (b.u ?? 0) - (a.u ?? 0));
+        if (positiveHedges.length === 0) return null;
+
+        const hdg = positiveHedges[0];
+        const oppSide: 'B' | 'S' = hdg.t === 'B' ? 'S' : 'B';
+        const oppList = oppSide === 'B' ? buyOrders : sellOrders;
+        let oppGridIdx = 0;
+        const labeledOpp: Array<{ order: (typeof allOrders)[number]; label: string }> = [];
+        for (const o of oppList as typeof allOrders) {
+            const isH = Boolean(o.h);
+            const isX = Boolean(o.x) && !isH;
+            if (!isH && !isX) {
+                oppGridIdx++;
+                labeledOpp.push({ order: o, label: `${oppSide}${oppGridIdx}` });
+            }
+        }
+        const losingOpp = labeledOpp
+            .filter((item) => (item.order.u ?? 0) < 0)
+            .sort((a, b) => Math.abs(b.order.u ?? 0) - Math.abs(a.order.u ?? 0));
+        if (losingOpp.length === 0) return null;
+
+        const worst = losingOpp[0];
+        const hdgPnl = hdg.u ?? 0;
+        const oppPnl = worst.order.u ?? 0;
+        if (hdgPnl <= Math.abs(oppPnl)) return null;
+
+        const hdgLot = Number(hdg.l || 0);
+        const oppLot = Number(worst.order.l || 0);
+        const cutLot = Math.round(Math.min(hdgLot, oppLot) * 100) / 100;
+        if (cutLot <= 0) return null;
+
+        const remHdgLot = Math.max(0, Math.round((hdgLot - cutLot) * 100) / 100);
+        const remOppLot = Math.max(0, Math.round((oppLot - cutLot) * 100) / 100);
+        const hdgPartPnl = hdgLot > 0 ? hdgPnl * (cutLot / hdgLot) : hdgPnl;
+        const oppPartPnl = oppLot > 0 ? oppPnl * (cutLot / oppLot) : oppPnl;
+        const netPairPnl = hdgPartPnl + oppPartPnl;
+
+        return {
+            hdgSide: hdg.t,
+            hdgLabel: `HDG ${hdg.t}`,
+            hdgTicket: Number(hdg.tk || 0),
+            hdgLot,
+            hdgPnl,
+            oppTicket: Number(worst.order.tk || 0),
+            oppLabel: worst.label,
+            oppLot,
+            oppPnl,
+            cutLot,
+            remHdgLot,
+            remOppLot,
+            netPairPnl,
+        };
+    }, [chart?.orders, buyOrders, sellOrders]);
 
     const buildRows = (list: typeof buyOrders, side: 'B' | 'S', collapsed: boolean): StackRow[] => {
         if (!collapsed) {
@@ -150,6 +247,12 @@ export function PnlVectorVisualizer({
                     : u >= 0
                     ? '#10b981'
                     : '#fb923c';
+                const isHdgRow = Boolean(
+                    cutMatchOpportunity && isHdg && side === cutMatchOpportunity.hdgSide
+                );
+                const isTargetOppRow = Boolean(
+                    cutMatchOpportunity && !isHdg && !isRc && label === cutMatchOpportunity.oppLabel
+                );
                 return {
                     label,
                     lot: Number(o.l || 0),
@@ -158,6 +261,8 @@ export function PnlVectorVisualizer({
                     nameColor,
                     barColor,
                     highlight: isHdg || isRc,
+                    isHdgRow,
+                    isTargetOppRow,
                 };
             });
         }
@@ -188,6 +293,8 @@ export function PnlVectorVisualizer({
                 nameColor: side === 'B' ? '#38bdf8' : '#fb923c',
                 barColor: side === 'B' ? (groups.grid.u >= 0 ? '#22d3ee' : '#f43f5e') : groups.grid.u >= 0 ? '#10b981' : '#fb923c',
                 highlight: true,
+                isHdgRow: false,
+                isTargetOppRow: Boolean(cutMatchOpportunity && side !== cutMatchOpportunity.hdgSide),
             });
         }
         if (groups.hdg.count > 0) {
@@ -200,6 +307,8 @@ export function PnlVectorVisualizer({
                 nameColor: '#e879f9',
                 barColor: '#c084fc',
                 highlight: true,
+                isHdgRow: Boolean(cutMatchOpportunity && side === cutMatchOpportunity.hdgSide),
+                isTargetOppRow: false,
             });
         }
         if (groups.rc.count > 0) {
@@ -212,6 +321,8 @@ export function PnlVectorVisualizer({
                 nameColor: '#fbbf24',
                 barColor: '#f59e0b',
                 highlight: true,
+                isHdgRow: false,
+                isTargetOppRow: false,
             });
         }
         return rows;
@@ -230,15 +341,30 @@ export function PnlVectorVisualizer({
     const CX = W / 2;
     const HALF_SPAN = 140;
     const ROW_STEP = 15;
+    const CALLOUT_H = 34;
+
+    const buyHdgIdx = buyDisplayRows.findIndex((r) => r.isHdgRow);
+    const sellHdgIdx = sellDisplayRows.findIndex((r) => r.isHdgRow);
+    const buyExtraH = cutMatchOpportunity && buyHdgIdx >= 0 ? CALLOUT_H : 0;
+    const sellExtraH = cutMatchOpportunity && sellHdgIdx >= 0 ? CALLOUT_H : 0;
 
     const buyStackCount = buyDisplayRows.length;
     const sellStackCount = sellDisplayRows.length;
     const TOP_PAD = 28;
-    const Y_BUY = TOP_PAD + buyStackCount * ROW_STEP + (buyStackCount > 0 ? 16 : 10);
+    const Y_BUY = TOP_PAD + buyStackCount * ROW_STEP + buyExtraH + (buyStackCount > 0 ? 16 : 10);
     const Y_NET = Y_BUY + 11;   // Ultra-tight 11px spacing -> unified center core block
     const Y_SELL = Y_NET + 11;
     const SELL_STACK_START = Y_SELL + 22;
-    const H_MODEL_A = SELL_STACK_START + sellStackCount * ROW_STEP + 20;
+    const H_MODEL_A = SELL_STACK_START + sellStackCount * ROW_STEP + sellExtraH + 20;
+
+    const getBuyRowY = (idx: number) => {
+        const shiftUp = buyExtraH > 0 && idx >= buyHdgIdx ? buyExtraH : 0;
+        return Y_BUY - 16 - idx * ROW_STEP - shiftUp;
+    };
+    const getSellRowY = (idx: number) => {
+        const shiftDown = sellExtraH > 0 && idx > sellHdgIdx ? sellExtraH : 0;
+        return SELL_STACK_START + idx * ROW_STEP + shiftDown;
+    };
 
     const clampRatio = (v: number, scale: number) => Math.max(-1, Math.min(1, v / scale));
     const buyX = CX + clampRatio(buySum, maxMag) * HALF_SPAN;
@@ -254,11 +380,11 @@ export function PnlVectorVisualizer({
         const pts: { p: number; y: number }[] = [];
         // Buy orders (idx 0 = lowest Buy near Y_BUY, idx n-1 = highest Buy at top)
         for (let i = buyDisplayRows.length - 1; i >= 0; i--) {
-            pts.push({ p: buyDisplayRows[i].p, y: Y_BUY - 16 - i * ROW_STEP });
+            pts.push({ p: buyDisplayRows[i].p, y: getBuyRowY(i) });
         }
         // Sell orders (idx 0 = highest Sell near Y_SELL, idx m-1 = lowest Sell at bottom)
         for (let i = 0; i < sellDisplayRows.length; i++) {
-            pts.push({ p: sellDisplayRows[i].p, y: SELL_STACK_START + i * ROW_STEP });
+            pts.push({ p: sellDisplayRows[i].p, y: getSellRowY(i) });
         }
         // Sort strictly by price descending (top -> bottom)
         pts.sort((a, b) => b.p - a.p);
@@ -448,10 +574,15 @@ export function PnlVectorVisualizer({
                         <title>{buyCollapsed ? 'คลิกเพื่อกางดูไม้ BUY รายตัว' : 'คลิกเพื่อย่อรวมไม้ BUY / HDG / RC'}</title>
                         <rect x={0} y={TOP_PAD - 10} width={W} height={Math.max(12, Y_BUY - TOP_PAD)} fill="transparent" />
                         {buyDisplayRows.map((r, idx) => {
-                            const y = Y_BUY - 16 - idx * ROW_STEP;
+                            const y = getBuyRowY(idx);
                             const xEnd = CX + clampRatio(r.u, activeOrderScale) * HALF_SPAN;
+                            const isPairPulse = r.isHdgRow || r.isTargetOppRow;
                             return (
-                                <g key={`b-ord-${idx}`}>
+                                <g
+                                    key={`b-ord-${idx}`}
+                                    className={isPairPulse ? 'animate-pulse' : undefined}
+                                    style={isPairPulse ? { animationDuration: '1.6s' } : undefined}
+                                >
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
                                     <line
                                         x1={CX}
@@ -459,11 +590,11 @@ export function PnlVectorVisualizer({
                                         x2={xEnd}
                                         y2={y}
                                         stroke={r.barColor}
-                                        strokeWidth={r.highlight ? '4.8' : '4'}
+                                        strokeWidth={r.highlight || isPairPulse ? '4.8' : '4'}
                                         strokeLinecap="round"
-                                        opacity={r.highlight ? '0.95' : '0.85'}
+                                        opacity={r.highlight || isPairPulse ? '0.98' : '0.85'}
                                     />
-                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight ? 'bold' : 'normal'} fill={r.nameColor}>
+                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight || isPairPulse ? 'bold' : 'normal'} fill={r.nameColor}>
                                         {r.label} <tspan fill="#94a3b8">{r.lot.toFixed(2)}</tspan>
                                     </text>
                                     <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={r.u >= 0 ? '#34d399' : '#fb7185'}>
@@ -472,6 +603,41 @@ export function PnlVectorVisualizer({
                                 </g>
                             );
                         })}
+                        {cutMatchOpportunity && buyHdgIdx >= 0 && (() => {
+                            const cy = getBuyRowY(buyHdgIdx) + 7;
+                            return (
+                                <g onClick={(e) => e.stopPropagation()}>
+                                    <rect
+                                        x={4}
+                                        y={cy}
+                                        width={W - 8}
+                                        height={26}
+                                        rx={5}
+                                        fill="rgba(88, 28, 135, 0.34)"
+                                        stroke="rgba(192, 132, 252, 0.55)"
+                                        strokeWidth="1"
+                                    />
+                                    <text x={11} y={cy + 11} fontSize="7.4" fontWeight="bold" fill="#f5d0fe">
+                                        ตัดคู่ {cutMatchOpportunity.oppLabel} ({cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG {cutMatchOpportunity.remHdgLot.toFixed(2)}L
+                                    </text>
+                                    <text x={11} y={cy + 21} fontSize="7" fill="#cbd5e1">
+                                        ผลลัพธ์สุทธิ: {cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}{cutMatchOpportunity.netPairPnl.toFixed(1)} {currency}
+                                    </text>
+                                    <g
+                                        className="cursor-pointer"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setConfirmCutPair(cutMatchOpportunity);
+                                        }}
+                                    >
+                                        <rect x={W - 92} y={cy + 4} width={82} height={18} rx={4} fill="#a855f7" />
+                                        <text x={W - 51} y={cy + 15.5} textAnchor="middle" fontSize="7.5" fontWeight="bold" fill="#ffffff">
+                                            ดำเนินการตัดคู่
+                                        </text>
+                                    </g>
+                                </g>
+                            );
+                        })()}
                     </g>
 
                     {/* Unified Center Core Block Frame (BUY ∑ + NET + SELL ∑) */}
@@ -504,8 +670,8 @@ export function PnlVectorVisualizer({
                             strokeLinecap="round"
                         />
                         <circle cx={buyX} cy={Y_BUY} r="3.5" fill={buySum >= 0 ? '#22d3ee' : '#f43f5e'} stroke="#050811" strokeWidth="1" />
-                        <text x={8} y={Y_BUY + 2.8} fontSize="8" fontWeight="bold" fill="#22d3ee">
-                            BUY ∑ {buyCollapsed ? '▸' : '▾'}
+                        <text x={6} y={Y_BUY + 2.8} fontSize="7.3" fontWeight="bold" fill="#22d3ee">
+                            BUY ∑ <tspan fill="#94a3b8">{buyLot.toFixed(2)}</tspan> {buyCollapsed ? '▸' : '▾'}
                         </text>
                         <text x={W - 8} y={Y_BUY + 2.8} textAnchor="end" fontSize="8" fontWeight="bold" fill={buySum >= 0 ? '#34d399' : '#fb7185'}>
                             {buySum >= 0 ? `+${buySum.toFixed(2)}` : buySum.toFixed(2)}
@@ -525,8 +691,8 @@ export function PnlVectorVisualizer({
                     />
                     <circle cx={netStartX} cy={Y_NET} r="3.2" fill="#e2e8f0" stroke="#050811" strokeWidth="1" />
                     <circle cx={netEndX} cy={Y_NET} r="4.5" fill={netSum >= 0 ? '#10b981' : '#f43f5e'} stroke="#ffffff" strokeWidth="1.2" />
-                    <text x={8} y={Y_NET + 2.8} fontSize="8.5" fontWeight="bold" fill="#f8fafc">
-                        NET
+                    <text x={6} y={Y_NET + 2.8} fontSize="7.5" fontWeight="bold" fill="#f8fafc">
+                        NET <tspan fill={Math.abs(netLot) < 0.001 ? '#facc15' : '#cbd5e1'}>{netLot >= 0 ? '+' : ''}{netLot.toFixed(2)}</tspan>
                     </text>
                     <text x={W - 8} y={Y_NET + 2.8} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={netSum >= 0 ? '#34d399' : '#fb7185'}>
                         {netSum >= 0 ? `+${netSum.toFixed(2)}` : netSum.toFixed(2)}
@@ -546,8 +712,8 @@ export function PnlVectorVisualizer({
                             strokeLinecap="round"
                         />
                         <circle cx={sellX} cy={Y_SELL} r="3.5" fill={sellSum >= 0 ? '#10b981' : '#fb923c'} stroke="#050811" strokeWidth="1" />
-                        <text x={8} y={Y_SELL + 2.8} fontSize="8" fontWeight="bold" fill="#fb923c">
-                            SELL ∑ {sellCollapsed ? '▸' : '▾'}
+                        <text x={6} y={Y_SELL + 2.8} fontSize="7.3" fontWeight="bold" fill="#fb923c">
+                            SELL ∑ <tspan fill="#94a3b8">{sellLot.toFixed(2)}</tspan> {sellCollapsed ? '▸' : '▾'}
                         </text>
                         <text x={W - 8} y={Y_SELL + 2.8} textAnchor="end" fontSize="8" fontWeight="bold" fill={sellSum >= 0 ? '#34d399' : '#fb7185'}>
                             {sellSum >= 0 ? `+${sellSum.toFixed(2)}` : sellSum.toFixed(2)}
@@ -560,12 +726,17 @@ export function PnlVectorVisualizer({
                         className="cursor-pointer"
                     >
                         <title>{sellCollapsed ? 'คลิกเพื่อกางดูไม้ SELL รายตัว' : 'คลิกเพื่อย่อรวมไม้ SELL / HDG / RC'}</title>
-                        <rect x={0} y={SELL_STACK_START - 8} width={W} height={Math.max(12, sellStackCount * ROW_STEP + 10)} fill="transparent" />
+                        <rect x={0} y={SELL_STACK_START - 8} width={W} height={Math.max(12, sellStackCount * ROW_STEP + sellExtraH + 10)} fill="transparent" />
                         {sellDisplayRows.map((r, idx) => {
-                            const y = SELL_STACK_START + idx * ROW_STEP;
+                            const y = getSellRowY(idx);
                             const xEnd = CX - clampRatio(r.u, activeOrderScale) * HALF_SPAN;
+                            const isPairPulse = r.isHdgRow || r.isTargetOppRow;
                             return (
-                                <g key={`s-ord-${idx}`}>
+                                <g
+                                    key={`s-ord-${idx}`}
+                                    className={isPairPulse ? 'animate-pulse' : undefined}
+                                    style={isPairPulse ? { animationDuration: '1.6s' } : undefined}
+                                >
                                     <line x1={CX - HALF_SPAN} y1={y} x2={CX + HALF_SPAN} y2={y} stroke="#0f172a" strokeWidth="4" strokeLinecap="round" />
                                     <line
                                         x1={CX}
@@ -573,11 +744,11 @@ export function PnlVectorVisualizer({
                                         x2={xEnd}
                                         y2={y}
                                         stroke={r.barColor}
-                                        strokeWidth={r.highlight ? '4.8' : '4'}
+                                        strokeWidth={r.highlight || isPairPulse ? '4.8' : '4'}
                                         strokeLinecap="round"
-                                        opacity={r.highlight ? '0.95' : '0.85'}
+                                        opacity={r.highlight || isPairPulse ? '0.98' : '0.85'}
                                     />
-                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight ? 'bold' : 'normal'} fill={r.nameColor}>
+                                    <text x={6} y={y + 3} fontSize="8" fontWeight={r.highlight || isPairPulse ? 'bold' : 'normal'} fill={r.nameColor}>
                                         {r.label} <tspan fill="#94a3b8">{r.lot.toFixed(2)}</tspan>
                                     </text>
                                     <text x={W - 6} y={y + 3} textAnchor="end" fontSize="8.5" fontWeight="bold" fill={r.u >= 0 ? '#34d399' : '#fb7185'}>
@@ -586,6 +757,41 @@ export function PnlVectorVisualizer({
                                 </g>
                             );
                         })}
+                        {cutMatchOpportunity && sellHdgIdx >= 0 && (() => {
+                            const cy = getSellRowY(sellHdgIdx) + 7;
+                            return (
+                                <g onClick={(e) => e.stopPropagation()}>
+                                    <rect
+                                        x={4}
+                                        y={cy}
+                                        width={W - 8}
+                                        height={26}
+                                        rx={5}
+                                        fill="rgba(88, 28, 135, 0.34)"
+                                        stroke="rgba(192, 132, 252, 0.55)"
+                                        strokeWidth="1"
+                                    />
+                                    <text x={11} y={cy + 11} fontSize="7.4" fontWeight="bold" fill="#f5d0fe">
+                                        ตัดคู่ {cutMatchOpportunity.oppLabel} ({cutMatchOpportunity.cutLot.toFixed(2)}L) • เหลือ HDG {cutMatchOpportunity.remHdgLot.toFixed(2)}L
+                                    </text>
+                                    <text x={11} y={cy + 21} fontSize="7" fill="#cbd5e1">
+                                        ผลลัพธ์สุทธิ: {cutMatchOpportunity.netPairPnl >= 0 ? '+' : ''}{cutMatchOpportunity.netPairPnl.toFixed(1)} {currency}
+                                    </text>
+                                    <g
+                                        className="cursor-pointer"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setConfirmCutPair(cutMatchOpportunity);
+                                        }}
+                                    >
+                                        <rect x={W - 92} y={cy + 4} width={82} height={18} rx={4} fill="#a855f7" />
+                                        <text x={W - 51} y={cy + 15.5} textAnchor="middle" fontSize="7.5" fontWeight="bold" fill="#ffffff">
+                                            ดำเนินการตัดคู่
+                                        </text>
+                                    </g>
+                                </g>
+                            );
+                        })()}
                     </g>
 
                     {/* Floating Live Market Price Line overlaid at true relative price position */}
@@ -630,6 +836,85 @@ export function PnlVectorVisualizer({
                 </svg>
                 </div>
             )}
+
+            <Dialog open={Boolean(confirmCutPair)} onOpenChange={(open) => !open && setConfirmCutPair(null)}>
+                {confirmCutPair && (
+                    <DialogContent className="bg-[#060b16] border border-fuchsia-500/50 text-slate-100 max-w-sm w-[94vw] p-4 rounded-2xl shadow-[0_0_40px_rgba(168,85,247,0.22)]">
+                        <DialogHeader>
+                            <DialogTitle className="flex items-center gap-2 font-mono text-sm text-fuchsia-300">
+                                <Scissors className="w-4 h-4 shrink-0" />
+                                ยืนยันตัดคู่ Hedge & {confirmCutPair.oppLabel}
+                            </DialogTitle>
+                            <DialogDescription className="text-xs text-slate-300">
+                                ระบบจะปิดไม้ Hedge จับคู่ตัดไม้ที่ติดลบฝั่งตรงข้าม เพื่อลดภาระพอร์ตโดยคงสมดุล Net Lot
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-2.5 font-mono text-xs space-y-1.5">
+                            <div className="flex justify-between">
+                                <span className="text-slate-400">ไม้ Hedge ({confirmCutPair.hdgLabel}):</span>
+                                <span className="text-fuchsia-300 font-bold">
+                                    {confirmCutPair.hdgLot.toFixed(2)}L (+{confirmCutPair.hdgPnl.toFixed(2)} {currency})
+                                </span>
+                            </div>
+                            <div className="flex justify-between">
+                                <span className="text-slate-400">ไม้ฝั่งตรงข้าม ({confirmCutPair.oppLabel}):</span>
+                                <span className="text-rose-400 font-bold">
+                                    {confirmCutPair.oppLot.toFixed(2)}L ({confirmCutPair.oppPnl.toFixed(2)} {currency})
+                                </span>
+                            </div>
+                            <div className="border-t border-slate-800 pt-1.5 space-y-1">
+                                <div className="flex justify-between">
+                                    <span className="text-slate-400">จำนวนที่จะตัดคู่:</span>
+                                    <span className="text-slate-100 font-bold">{confirmCutPair.cutLot.toFixed(2)} Lot</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-400">เหลือลอตหลังตัด:</span>
+                                    <span className="text-cyan-300 font-bold">
+                                        HDG {confirmCutPair.remHdgLot.toFixed(2)}L / {confirmCutPair.oppLabel} {confirmCutPair.remOppLot.toFixed(2)}L
+                                    </span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-400">กำไร/ขาดทุนสุทธิคู่นี้:</span>
+                                    <span className={`font-bold ${confirmCutPair.netPairPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                        {confirmCutPair.netPairPnl >= 0 ? '+' : ''}{confirmCutPair.netPairPnl.toFixed(2)} {currency}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        <DialogFooter className="flex-row gap-2 sm:justify-end mt-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setConfirmCutPair(null)}
+                                className="flex-1 sm:flex-none border-slate-700 text-slate-300 text-xs"
+                            >
+                                ยกเลิก
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                disabled={sending || !onCutHedgePair}
+                                onClick={() => {
+                                    if (onCutHedgePair) {
+                                        onCutHedgePair(
+                                            confirmCutPair.oppTicket,
+                                            confirmCutPair.cutLot,
+                                            confirmCutPair.oppLabel,
+                                            confirmCutPair.remHdgLot
+                                        );
+                                    }
+                                    setConfirmCutPair(null);
+                                }}
+                                className="flex-1 sm:flex-none bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-bold text-xs"
+                            >
+                                <Scissors className="w-3.5 h-3.5 mr-1" />
+                                ยืนยันตัดคู่
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                )}
+            </Dialog>
         </div>
     );
 

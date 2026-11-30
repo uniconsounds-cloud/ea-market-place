@@ -2610,6 +2610,18 @@ function SmartEACockpitContent() {
                             isOnline={isOnline && !isWaitingFreshData}
                             isScanning={isWaitingFreshData}
                             chart={eaState?.chart}
+                            sending={sending}
+                            onCutHedgePair={(ticket, cutLot, oppLabel, remHdgLot) => {
+                                sendCommand(
+                                    {
+                                        hedge_action: 'CUT_STUCK_ORDER',
+                                        hedge_action_ticket: ticket,
+                                        hedge_action_lot: cutLot,
+                                        hedge_close_match: true,
+                                    },
+                                    `สั่งตัดคู่ ${oppLabel} (${cutLot.toFixed(2)} lot) คู่กับ Hedge (เหลือ Hedge ${remHdgLot.toFixed(2)} lot)`
+                                );
+                            }}
                         />
 
                         {/* Cycle History Bar moved to the very bottom */}
