@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
-export type RoundHistoryTuple = [number, number, number, number?]; // [closeTimeUnix, tradesCount, netProfit, durationSec]
+export type RoundHistoryTuple = [number, number, number, number?, string?]; // [closeTimeUnix, tradesCount, netProfit, durationSec, closeType]
 
 interface RoundHistoryBarProps {
     rounds?: RoundHistoryTuple[] | null;
@@ -15,6 +15,7 @@ interface ParsedRound {
     trades: number;
     pnl: number;
     durationSec: number;
+    closeType: 'GRID' | 'HEDGE' | 'HEDGE_ALL' | 'CUT';
 }
 
 function formatDuration(sec: number): string {
@@ -54,13 +55,19 @@ export default function RoundHistoryBar({ rounds, currency = 'USD' }: RoundHisto
             .sort((a, b) => Number(a[0]) - Number(b[0]));
 
         const total = sorted.length;
-        return sorted.map((r, i) => ({
-            idx: total - i, // 1 = latest (rightmost), N = oldest (leftmost)
-            time: Number(r[0]) || 0,
-            trades: Math.max(0, Math.round(Number(r[1]) || 0)),
-            pnl: Number(r[2]) || 0,
-            durationSec: Math.max(0, Math.round(Number(r[3]) || 0)),
-        }));
+        return sorted.map((r, i) => {
+            const rawType = typeof r[4] === 'string' ? r[4].toUpperCase() : 'GRID';
+            const closeType: ParsedRound['closeType'] =
+                rawType === 'HEDGE' || rawType === 'HEDGE_ALL' || rawType === 'CUT' ? rawType : 'GRID';
+            return {
+                idx: total - i, // 1 = latest (rightmost), N = oldest (leftmost)
+                time: Number(r[0]) || 0,
+                trades: Math.max(0, Math.round(Number(r[1]) || 0)),
+                pnl: Number(r[2]) || 0,
+                durationSec: Math.max(0, Math.round(Number(r[3]) || 0)),
+                closeType,
+            };
+        });
     }, [rounds]);
 
     const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -154,6 +161,25 @@ export default function RoundHistoryBar({ rounds, currency = 'USD' }: RoundHisto
                                 <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
                                     {activeItem.idx === 1 ? 'LATEST' : `-${activeItem.idx - 1}R`}
                                 </span>
+                                <span
+                                    className={`rounded border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                        activeItem.closeType === 'HEDGE'
+                                            ? 'border-fuchsia-400/60 bg-fuchsia-500/15 text-fuchsia-200'
+                                            : activeItem.closeType === 'HEDGE_ALL'
+                                            ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                                            : activeItem.closeType === 'CUT'
+                                            ? 'border-orange-400/60 bg-orange-500/15 text-orange-200'
+                                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                                    }`}
+                                >
+                                    {activeItem.closeType === 'HEDGE'
+                                        ? 'ปิด Hedge'
+                                        : activeItem.closeType === 'HEDGE_ALL'
+                                        ? 'ปิดรวบ + Hedge'
+                                        : activeItem.closeType === 'CUT'
+                                        ? 'ตัดไม้ค้าง'
+                                        : 'ปิดรวบรอบ'}
+                                </span>
                                 <span className="text-slate-300">{formatTimeShort(activeItem.time)}</span>
                             </div>
                             <div className="flex items-center gap-2.5">
@@ -231,8 +257,19 @@ export default function RoundHistoryBar({ rounds, currency = 'USD' }: RoundHisto
                                             />
                                         </div>
 
-                                        {/* Trade count pill */}
-                                        <span className="mt-1 font-mono text-[8px] leading-none text-sky-300/85 tabular-nums">
+                                        {/* Trade count pill + Hedge/Cut indicator dot */}
+                                        <span className="mt-1 inline-flex items-center gap-0.5 font-mono text-[8px] leading-none text-sky-300/85 tabular-nums">
+                                            {item.closeType !== 'GRID' && (
+                                                <span
+                                                    className={`w-1.5 h-1.5 rounded-full ${
+                                                        item.closeType === 'HEDGE'
+                                                            ? 'bg-fuchsia-400'
+                                                            : item.closeType === 'HEDGE_ALL'
+                                                            ? 'bg-amber-400'
+                                                            : 'bg-orange-400'
+                                                    }`}
+                                                />
+                                            )}
                                             {item.trades}
                                         </span>
 
