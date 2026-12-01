@@ -834,6 +834,8 @@ function SmartEACockpitContent() {
     // Prime-style Header calculations (75% Balance Anchor + 05:00 BKK Market Timeline)
     const balanceVal = eaState?.balance || 0;
     const safeBalance = Math.max(1, balanceVal);
+    const liveFloatingPnl = eaState ? liveEquity - balanceVal : 0;
+    const floatingPnlPct = balanceVal > 0 ? (liveFloatingPnl / balanceVal) * 100 : 0;
     const pnlPct = balanceVal > 0 ? (liveCyclePnl / balanceVal) * 100 : 0;
 
     // Active Collapsible Drawer under Card 1: 'control' | 'setting' | 'planner' | null
@@ -999,11 +1001,24 @@ function SmartEACockpitContent() {
                                         <div className="text-xs sm:text-sm font-bold tracking-wider text-cyan-300 truncate">
                                             {eaState?.symbol || 'XAUUSD'} | {activePort} | {cur}
                                         </div>
-                                        <div className="text-[11px] sm:text-xs text-slate-400">
-                                            EQUITY{' '}
-                                            <strong className="text-sky-400 tabular-nums">
-                                                {eaState ? liveEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '---'}
-                                            </strong>
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-400">
+                                            <span>
+                                                EQUITY{' '}
+                                                <strong className="text-sky-400 tabular-nums">
+                                                    {eaState ? liveEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '---'}
+                                                </strong>
+                                            </span>
+                                            {eaState && (
+                                                <span
+                                                    className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0 text-[9.5px] sm:text-[10px] tabular-nums"
+                                                    title="กำไร/ขาดทุนสะสมทั้งรอบ (รวมออเดอร์ที่ปิดไปแล้วในรอบนี้ ใช้เทียบ TP ปิดรวบ)"
+                                                >
+                                                    <span className="text-slate-400">CYCLE NET</span>
+                                                    <strong className={liveCyclePnl >= 0 ? 'text-emerald-400' : 'text-amber-300'}>
+                                                        {liveCyclePnl >= 0 ? '+' : ''}{liveCyclePnl.toFixed(2)}
+                                                    </strong>
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
 
@@ -1014,8 +1029,11 @@ function SmartEACockpitContent() {
                                                 {eaState ? balanceVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '---'}
                                             </strong>
                                         </div>
-                                        <div className={`text-xs sm:text-sm font-bold tabular-nums ${liveCyclePnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                            {eaState ? `${liveCyclePnl >= 0 ? '+' : ''}${liveCyclePnl.toFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%)` : '---'}
+                                        <div
+                                            className={`text-xs sm:text-sm font-bold tabular-nums ${liveFloatingPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                                            title="กำไร/ขาดทุนลอยตัวปัจจุบัน (Equity - Balance ตรงกับ MT5)"
+                                        >
+                                            {eaState ? `${liveFloatingPnl >= 0 ? '+' : ''}${liveFloatingPnl.toFixed(2)} (${floatingPnlPct >= 0 ? '+' : ''}${floatingPnlPct.toFixed(2)}%)` : '---'}
                                         </div>
                                     </div>
                                 </div>
@@ -1025,17 +1043,17 @@ function SmartEACockpitContent() {
                                     {/* Target Point: Balance Marker (WHITE at 75%) */}
                                     <div className="absolute left-[75%] top-0 bottom-0 w-[1px] bg-white/60 z-20" />
 
-                                    {liveCyclePnl < 0 ? (
+                                    {liveFloatingPnl < 0 ? (
                                         <>
                                             <div
                                                 className="h-full bg-gradient-to-r from-[#0284c7] to-[#0ea5e9] rounded-l-full transition-all duration-1000"
-                                                style={{ width: `${Math.max(0, 75 + (liveCyclePnl / safeBalance) * 75)}%` }}
+                                                style={{ width: `${Math.max(0, 75 + (liveFloatingPnl / safeBalance) * 75)}%` }}
                                             />
                                             <div
                                                 className="absolute bottom-0.5 h-1 sm:h-1.5 bg-gradient-to-r from-red-600/60 to-red-400 transition-all duration-1000"
                                                 style={{
-                                                    left: `${Math.max(0, 75 + (liveCyclePnl / safeBalance) * 75)}%`,
-                                                    width: `${Math.min(75, Math.abs((liveCyclePnl / safeBalance) * 75))}%`,
+                                                    left: `${Math.max(0, 75 + (liveFloatingPnl / safeBalance) * 75)}%`,
+                                                    width: `${Math.min(75, Math.abs((liveFloatingPnl / safeBalance) * 75))}%`,
                                                 }}
                                             />
                                         </>
@@ -1049,7 +1067,7 @@ function SmartEACockpitContent() {
                                                 className="absolute bottom-0.5 h-1 sm:h-1.5 bg-gradient-to-r from-[#4de180] to-green-300 shadow-[0_0_8px_rgba(77,225,128,0.3)] transition-all duration-1000"
                                                 style={{
                                                     left: '75%',
-                                                    width: `${Math.min(25, (liveCyclePnl / safeBalance) * 75)}%`,
+                                                    width: `${Math.min(25, (liveFloatingPnl / safeBalance) * 75)}%`,
                                                 }}
                                             />
                                         </>
@@ -1057,9 +1075,9 @@ function SmartEACockpitContent() {
 
                                     {/* Glowing tip at current Equity */}
                                     <div
-                                        className={`absolute top-0 bottom-0 w-1 blur-[2px] z-30 transition-all duration-1000 ${liveCyclePnl >= 0 ? 'bg-[#38bdf8]' : 'bg-red-400'}`}
+                                        className={`absolute top-0 bottom-0 w-1 blur-[2px] z-30 transition-all duration-1000 ${liveFloatingPnl >= 0 ? 'bg-[#38bdf8]' : 'bg-red-400'}`}
                                         style={{
-                                            left: `${Math.max(0, Math.min(100, 75 + (liveCyclePnl / safeBalance) * 75))}%`,
+                                            left: `${Math.max(0, Math.min(100, 75 + (liveFloatingPnl / safeBalance) * 75))}%`,
                                             opacity: 0.6,
                                         }}
                                     />
