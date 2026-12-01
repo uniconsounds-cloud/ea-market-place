@@ -429,6 +429,7 @@ function SmartEACockpitContent() {
     const [streakUnlockCandles, setStreakUnlockCandles] = useState('7');
     const [enableAutoHedge, setEnableAutoHedge] = useState(false);
     const [hedgeDDPercent, setHedgeDDPercent] = useState('20');
+    const [pauseAfterHedge, setPauseAfterHedge] = useState(true);
     const [enableHedgeTrailing, setEnableHedgeTrailing] = useState(true);
     const [hedgeTrailStartPts, setHedgeTrailStartPts] = useState('300');
     const [hedgeTrailStepPts, setHedgeTrailStepPts] = useState('150');
@@ -554,6 +555,7 @@ function SmartEACockpitContent() {
                         if (src.streak_unlock_candles !== undefined) setStreakUnlockCandles(String(src.streak_unlock_candles));
                         if (src.enable_auto_hedge !== undefined) setEnableAutoHedge(Boolean(src.enable_auto_hedge));
                         if (src.hedge_dd_percent !== undefined) setHedgeDDPercent(String(src.hedge_dd_percent));
+                        if (src.pause_after_hedge !== undefined) setPauseAfterHedge(Boolean(src.pause_after_hedge));
                         if (src.enable_hedge_trailing !== undefined) setEnableHedgeTrailing(Boolean(src.enable_hedge_trailing));
                         if (src.hedge_trail_start_pts !== undefined) setHedgeTrailStartPts(String(src.hedge_trail_start_pts));
                         if (src.hedge_trail_step_pts !== undefined) setHedgeTrailStepPts(String(src.hedge_trail_step_pts));
@@ -759,6 +761,7 @@ function SmartEACockpitContent() {
                 enable_auto_hedge: enableAutoHedge,
                 hedge_dd_percent: hdgDd,
                 base_hedge_dd_percent: hdgDd,
+                pause_after_hedge: pauseAfterHedge,
                 enable_hedge_trailing: enableHedgeTrailing,
                 hedge_trail_start_pts: hdgTStart,
                 hedge_trail_step_pts: hdgTStep,
@@ -1705,11 +1708,86 @@ function SmartEACockpitContent() {
                                                 </div>
                                             </div>
                                         </div>
+
+                                        {/* 7B. Hedge Shield Settings (shows current active Hedge config + editable inputs) */}
+                                        <div className="space-y-2 col-span-2 rounded-lg border border-fuchsia-500/35 bg-slate-950/45 p-2.5 sm:p-3">
+                                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                                    <span className="text-xs sm:text-sm font-semibold text-fuchsia-300">
+                                                        Hedge Shield (เกราะกันพอร์ต DD)
+                                                    </span>
+                                                    <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] border ${
+                                                        activeAutoHedgeEnabled
+                                                            ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300'
+                                                            : 'border-slate-700 bg-slate-900 text-slate-400'
+                                                    }`}>
+                                                        ใช้งานอยู่: {activeAutoHedgeEnabled ? `ON (-${activeHedgeDdPct}%)` : 'OFF'}
+                                                    </span>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant={enableAutoHedge ? 'default' : 'outline'}
+                                                    onClick={() => setEnableAutoHedge((v) => !v)}
+                                                    className={`h-6 sm:h-7 px-2 text-[10px] sm:text-xs shrink-0 font-mono ${
+                                                        enableAutoHedge ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white' : ''
+                                                    }`}
+                                                >
+                                                    <span className="sm:hidden">{enableAutoHedge ? 'ON' : 'OFF'}</span>
+                                                    <span className="hidden sm:inline">{enableAutoHedge ? 'เปิดใช้งาน (ON)' : 'ปิดใช้งาน (OFF)'}</span>
+                                                </Button>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-1.5 sm:gap-2 pt-1">
+                                                <div>
+                                                    <Label className="text-[11px] text-muted-foreground truncate block mb-1">
+                                                        จุดทำงาน Hedge DD (%)
+                                                        {balanceVal > 0 && (
+                                                            <span className="text-slate-400 ml-1">
+                                                                ({-(Math.round((balanceVal * (parseFloat(hedgeDDPercent) || 15)) / 100))} {cur})
+                                                            </span>
+                                                        )}
+                                                    </Label>
+                                                    <Input
+                                                        readOnly
+                                                        disabled={!enableAutoHedge}
+                                                        value={`${hedgeDDPercent}%`}
+                                                        onClick={() => enableAutoHedge && openParamModal({
+                                                            title: 'จุดทำงาน AUTO HEDGE (% DD)',
+                                                            unit: '%',
+                                                            currentVal: parseFloat(hedgeDDPercent) || 15,
+                                                            step: 1,
+                                                            presetValues: [5, 10, 12, 15, 18, 20, 25, 30, 35, 40, 50],
+                                                            quickSteps: [-5, -1, 1, 5],
+                                                            onApply: (v) => setHedgeDDPercent(String(Math.max(1, Math.min(95, Math.round(v))))),
+                                                        })}
+                                                        className="font-mono bg-slate-950/80 border-slate-800 text-fuchsia-200 h-8 sm:h-9 cursor-pointer text-xs font-bold"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <Label className="text-[11px] text-muted-foreground truncate block mb-1">
+                                                        หลังปลด Hedge หมดแล้ว
+                                                    </Label>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        disabled={!enableAutoHedge}
+                                                        onClick={() => setPauseAfterHedge((v) => !v)}
+                                                        className={`w-full h-8 sm:h-9 font-mono text-[11px] font-bold justify-center ${
+                                                            pauseAfterHedge
+                                                                ? 'border-cyan-500/45 bg-cyan-500/10 text-cyan-200'
+                                                                : 'border-emerald-500/45 bg-emerald-500/10 text-emerald-200'
+                                                        }`}
+                                                    >
+                                                        {pauseAfterHedge ? 'หยุดเทรดก่อน (แนะนำ)' : 'ทำงานต่อเลย'}
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
 
                                     {eaState?.active_config && (
                                         <div className="p-2 sm:p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 text-[10px] sm:text-xs font-mono text-slate-400 whitespace-nowrap overflow-x-auto">
-                                            EA Active: Dist={eaState.active_config.first_distance}pt | Spacing={eaState.active_config.spacing}pt | Pend={eaState.active_config.pending_per_side} | Lot={eaState.active_config.initial_lot}+{eaState.active_config.lot_increment} | TP={eaState.active_config.target_profit}
+                                            EA Active: Dist={eaState.active_config.first_distance}pt | Spacing={eaState.active_config.spacing}pt | Pend={eaState.active_config.pending_per_side} | Lot={eaState.active_config.initial_lot}+{eaState.active_config.lot_increment} | TP={eaState.active_config.target_profit} | Hedge={activeAutoHedgeEnabled ? `ON (-${activeHedgeDdPct}%)` : 'OFF'}
                                         </div>
                                     )}
 
