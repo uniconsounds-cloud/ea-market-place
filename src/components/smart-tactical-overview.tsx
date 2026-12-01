@@ -2364,12 +2364,20 @@ export default function SmartTacticalOverview({
                     </div>
 
                     <div
-                        className={`w-full text-center font-mono text-[10px] sm:text-sm md:text-base font-extrabold leading-tight tabular-nums tracking-tighter whitespace-nowrap ${
-                            syncedCyclePnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
+                        className="w-full text-center font-mono leading-tight"
+                        title="Cycle Net: ยอดสะสมทั้งรอบ (รวมออเดอร์ที่ปิดไปแล้วในรอบนี้ ใช้เทียบ TP ปิดรวบ)"
                     >
-                        {syncedCyclePnl >= 0 ? '+' : ''}
-                        {Math.abs(syncedCyclePnl) >= 100 ? syncedCyclePnl.toFixed(0) : syncedCyclePnl.toFixed(1)}
+                        <div
+                            className={`text-[10px] sm:text-sm md:text-base font-extrabold tabular-nums tracking-tighter whitespace-nowrap ${
+                                syncedCyclePnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                        >
+                            {syncedCyclePnl >= 0 ? '+' : ''}
+                            {Math.abs(syncedCyclePnl) >= 100 ? syncedCyclePnl.toFixed(0) : syncedCyclePnl.toFixed(1)}
+                        </div>
+                        <div className="text-[7px] sm:text-[8px] font-bold tracking-widest text-amber-300/85 uppercase leading-none">
+                            CYCLE
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2495,6 +2503,7 @@ export default function SmartTacticalOverview({
                     {(() => {
                         const bPnl = metrics.buyPnl;
                         const sPnl = metrics.sellPnl;
+                        const mt5FloatPnl = bPnl + sPnl;
                         const maxAbsSidePnl = Math.max(10, Math.abs(bPnl), Math.abs(sPnl));
                         const bHalfPct = Math.min(50, Math.round((Math.abs(bPnl) / maxAbsSidePnl) * 50));
                         const sHalfPct = Math.min(50, Math.round((Math.abs(sPnl) / maxAbsSidePnl) * 50));
@@ -2506,6 +2515,19 @@ export default function SmartTacticalOverview({
 
                         return (
                             <div className="flex flex-col justify-center gap-1 w-full px-0.5 my-auto">
+                                <div
+                                    className="flex items-center justify-between text-[7.5px] sm:text-[9px] leading-none px-0.5 pb-0.5 border-b border-slate-800/80"
+                                    title="ยอดลอยตัวรวมฝั่ง Buy + Sell (ตรงกับ MT5)"
+                                >
+                                    <span className="font-bold text-slate-400">MT5</span>
+                                    <span
+                                        className={`font-extrabold tabular-nums ${
+                                            mt5FloatPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                        }`}
+                                    >
+                                        {fmtPnl(mt5FloatPnl)}
+                                    </span>
+                                </div>
                                 {/* Top Line: Buy PnL (Left = -, Right = + continuous on same line) */}
                                 <div className="flex flex-col gap-[2px] w-full">
                                     <div className="flex items-center justify-between text-[7.5px] sm:text-[9px] leading-none px-0.5">
