@@ -16,6 +16,7 @@ interface SwingPivot {
     price: number;
     kind: 'H' | 'L';
     angleDeg: number;
+    weight: number;
 }
 
 export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeCardProps) {
@@ -74,22 +75,30 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
         }
         if (rawPivots.length === 0) return null;
 
-        // Calculate ATR-normalized slope angle (degrees in [-90, +90]) from each pivot to Now
+        // Sort nearest -> farthest (index 0 = nearest P1, index 7 = farthest P8)
+        // Assign progressive weight w = 1..N so farthest structural pivots carry the strongest weight
         const K_SENS = 2.0; // 0.5 ATR per bar => 45 deg
-        const pivots: SwingPivot[] = rawPivots.map((p) => {
+        const ordered = [...rawPivots].sort((a, b) => b.idx - a.idx);
+        const pivots: SwingPivot[] = ordered.map((p, i) => {
             const barsAgo = Math.max(2, n - 1 - p.idx);
             const normSlope = (nowPrice - p.price) / (barsAgo * atr);
             const angleDeg = (Math.atan(K_SENS * normSlope) * 180) / Math.PI;
+            const weight = i + 1; // P1=w1 (nearest/fastest) .. P8=w8 (farthest/strongest)
             return {
                 idx: p.idx,
                 barsAgo,
                 price: p.price,
                 kind: p.kind,
                 angleDeg,
+                weight,
             };
         });
 
-        const avgAngle = pivots.reduce((acc, p) => acc + p.angleDeg, 0) / pivots.length;
+        const totalWeight = pivots.reduce((acc, p) => acc + p.weight, 0);
+        const avgAngle =
+            totalWeight > 0
+                ? pivots.reduce((acc, p) => acc + p.angleDeg * p.weight, 0) / totalWeight
+                : 0;
         const upCount = pivots.filter((p) => p.angleDeg > 1.5).length;
         const downCount = pivots.filter((p) => p.angleDeg < -1.5).length;
         const trend: 'UP' | 'DOWN' | 'NEUTRAL' =
@@ -217,6 +226,8 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
                                     const px = toX(p.idx);
                                     const py = toY(p.price);
                                     const lineUp = p.angleDeg >= 0;
+                                    const lineWidth = 0.75 + (p.weight / Math.max(1, pivots.length)) * 1.35;
+                                    const lineOpacity = 0.45 + (p.weight / Math.max(1, pivots.length)) * 0.45;
                                     return (
                                         <g key={`fan-${idx}`}>
                                             <line
@@ -225,14 +236,14 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
                                                 x2={nowX}
                                                 y2={nowY}
                                                 stroke={lineUp ? '#34d399' : '#fb7185'}
-                                                strokeWidth="1.15"
+                                                strokeWidth={lineWidth}
                                                 strokeDasharray="3 2"
-                                                opacity="0.82"
+                                                opacity={lineOpacity}
                                             />
                                             <circle
                                                 cx={px}
                                                 cy={py}
-                                                r="2.4"
+                                                r={1.8 + (p.weight / Math.max(1, pivots.length)) * 1.4}
                                                 fill={p.kind === 'H' ? '#fb923c' : '#22d3ee'}
                                                 stroke="#050811"
                                                 strokeWidth="0.8"
@@ -261,7 +272,7 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
                         {/* Right (1 col): Mean Slope Angle Protractor Gauge */}
                         <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2 flex flex-col items-center justify-center">
                             <div className="text-[9px] text-slate-400 uppercase tracking-wider mb-0.5">
-                                ค่าเฉลี่ยความชัน 8 เส้น
+                                ค่าเฉลี่ยถ่วงน้ำหนัก (w1→w{pivots.length})
                             </div>
                             <svg viewBox={`0 0 ${GW} 92`} className="w-full max-w-[150px] h-auto select-none">
                                 <path
@@ -334,11 +345,14 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
                                         <span className={p.kind === 'H' ? 'text-orange-300' : 'text-cyan-300'}>
                                             {p.kind}{idx + 1}
                                         </span>{' '}
-                                        (-{p.barsAgo}b)
+                                        <span className="text-slate-500">w{p.weight}</span>
                                     </div>
                                     <div className={`text-[10px] font-bold mt-0.5 leading-none ${pos ? 'text-emerald-300' : 'text-rose-300'}`}>
                                         {pos ? '+' : ''}
                                         {p.angleDeg.toFixed(0)}°
+                                    </div>
+                                    <div className="text-[7.5px] text-slate-500 leading-none mt-0.5">
+                                        -{p.barsAgo}b
                                     </div>
                                 </div>
                             );
