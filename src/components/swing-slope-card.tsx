@@ -260,19 +260,42 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
                                     );
                                 })}
 
-                                {/* Live Now Dot with rhythmic water-ripple rings */}
-                                <circle cx={nowX} cy={nowY} r="3.5" fill="none" stroke="#22d3ee" strokeWidth="1.2">
-                                    <animate attributeName="r" from="3.5" to="15" dur="2.2s" begin="0s" repeatCount="indefinite" />
-                                    <animate attributeName="opacity" from="0.85" to="0" dur="2.2s" begin="0s" repeatCount="indefinite" />
-                                </circle>
-                                <circle cx={nowX} cy={nowY} r="3.5" fill="none" stroke="#22d3ee" strokeWidth="1.0">
-                                    <animate attributeName="r" from="3.5" to="15" dur="2.2s" begin="1.1s" repeatCount="indefinite" />
-                                    <animate attributeName="opacity" from="0.8" to="0" dur="2.2s" begin="1.1s" repeatCount="indefinite" />
-                                </circle>
-                                <circle cx={nowX} cy={nowY} r="3.3" fill="#ffffff" stroke="#22d3ee" strokeWidth="1.6" />
-                                <text x={nowX + 6} y={nowY + 2.5} fontSize="7" fontWeight="bold" fill="#22d3ee">
-                                    {nowPrice.toFixed(digits)}
-                                </text>
+                                {/* Live Now Dot with directional water-ripple rings */}
+                                {(() => {
+                                    const nowColor = isUp ? '#34d399' : isDown ? '#fb7185' : '#cbd5e1';
+                                    const nowDotFill = isUp ? '#d1fae5' : isDown ? '#ffe4e6' : '#f8fafc';
+                                    const clipId = 'sv-slope-now-clip';
+                                    return (
+                                        <>
+                                            {(isUp || isDown) && (
+                                                <defs>
+                                                    <clipPath id={clipId}>
+                                                        <rect
+                                                            x={nowX - 24}
+                                                            y={isUp ? nowY - 24 : nowY}
+                                                            width={48}
+                                                            height={24}
+                                                        />
+                                                    </clipPath>
+                                                </defs>
+                                            )}
+                                            <g clipPath={isUp || isDown ? `url(#${clipId})` : undefined}>
+                                                <circle cx={nowX} cy={nowY} r="3.5" fill="none" stroke={nowColor} strokeWidth="1.3">
+                                                    <animate attributeName="r" from="3.5" to="16" dur="2.2s" begin="0s" repeatCount="indefinite" />
+                                                    <animate attributeName="opacity" from="0.9" to="0" dur="2.2s" begin="0s" repeatCount="indefinite" />
+                                                </circle>
+                                                <circle cx={nowX} cy={nowY} r="3.5" fill="none" stroke={nowColor} strokeWidth="1.0">
+                                                    <animate attributeName="r" from="3.5" to="16" dur="2.2s" begin="1.1s" repeatCount="indefinite" />
+                                                    <animate attributeName="opacity" from="0.82" to="0" dur="2.2s" begin="1.1s" repeatCount="indefinite" />
+                                                </circle>
+                                            </g>
+                                            <circle cx={nowX} cy={nowY} r="3.3" fill={nowDotFill} stroke={nowColor} strokeWidth="1.6" />
+                                            <text x={nowX + 6} y={nowY + 2.5} fontSize="7" fontWeight="bold" fill={nowColor}>
+                                                {nowPrice.toFixed(digits)}
+                                            </text>
+                                        </>
+                                    );
+                                })()}
                             </svg>
                         </div>
 

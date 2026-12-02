@@ -2048,26 +2048,34 @@ function SmartEACockpitContent() {
                                                 ) : (
                                                     <span>•</span>
                                                 )}
-                                                <span className="inline-flex items-center gap-[2px]">
-                                                    {[1, 2, 3, 4, 5].map((lv) => (
-                                                        <span
-                                                            key={`c-tdot-${lv}`}
-                                                            className={cn(
-                                                                'w-[4px] h-[4px] rounded-full',
-                                                                lv <= tc.yes_w
-                                                                    ? tc.direction === 'BUY'
-                                                                        ? 'bg-emerald-400'
-                                                                        : tc.direction === 'SELL'
-                                                                        ? 'bg-rose-400'
-                                                                        : 'bg-slate-400'
-                                                                    : 'bg-slate-600/80'
-                                                            )}
-                                                        />
-                                                    ))}
-                                                </span>
+                                                {tc.direction === 'BUY' || tc.direction === 'SELL' ? (
+                                                    <span className="inline-flex items-center gap-[2px]">
+                                                        {[1, 2, 3, 4, 5].map((lv) => (
+                                                            <span
+                                                                key={`c-tdot-${lv}`}
+                                                                className={cn(
+                                                                    'w-[4px] h-[4px] rounded-full',
+                                                                    lv <= tc.yes_w
+                                                                        ? tc.direction === 'BUY'
+                                                                            ? 'bg-emerald-400'
+                                                                            : 'bg-rose-400'
+                                                                        : 'bg-slate-600/80'
+                                                                )}
+                                                            />
+                                                        ))}
+                                                    </span>
+                                                ) : (
+                                                    <NeutralScanDots />
+                                                )}
                                                 <span>
                                                     {tc.yes_w}/{tc.total_w}{' '}
-                                                    {tc.direction !== 'NONE' ? tc.direction : 'NEUTRAL'}
+                                                    {tc.direction !== 'NONE' ? (
+                                                        tc.direction
+                                                    ) : (
+                                                        <span className="animate-pulse text-cyan-200" style={{ animationDuration: '2.4s' }}>
+                                                            NEUTRAL
+                                                        </span>
+                                                    )}
                                                 </span>
                                                 <span className="hidden sm:inline font-normal opacity-80">
                                                     {tc.direction === 'BUY'
@@ -2090,11 +2098,18 @@ function SmartEACockpitContent() {
                                             >
                                                 <span className="sm:hidden">เทรน:</span>
                                                 <span className="hidden sm:inline">สัญญาณเทรน:</span>
-                                                {vc?.direction === 'BUY'
-                                                    ? '▲ BUY'
-                                                    : vc?.direction === 'SELL'
-                                                    ? '▼ SELL'
-                                                    : '• NEUTRAL'}
+                                                {vc?.direction === 'BUY' ? (
+                                                    '▲ BUY'
+                                                ) : vc?.direction === 'SELL' ? (
+                                                    '▼ SELL'
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1.5">
+                                                        <NeutralScanDots />
+                                                        <span className="animate-pulse text-cyan-200" style={{ animationDuration: '2.4s' }}>
+                                                            NEUTRAL
+                                                        </span>
+                                                    </span>
+                                                )}
                                             </span>
                                         )}
 
@@ -2832,6 +2847,37 @@ function SmartEACockpitContent() {
             )}
         </div>
         </div>
+    );
+}
+
+const PING_PONG_5 = [1, 2, 3, 4, 5, 4, 3, 2];
+
+function NeutralScanDots() {
+    const [tick, setTick] = useState(0);
+    useEffect(() => {
+        const id = setInterval(() => setTick((t) => (t + 1) % PING_PONG_5.length), 280);
+        return () => clearInterval(id);
+    }, []);
+    const active = PING_PONG_5[tick];
+    return (
+        <span className="inline-flex items-center gap-[2px]">
+            {[1, 2, 3, 4, 5].map((lv) => {
+                const dist = Math.abs(active - lv);
+                return (
+                    <span
+                        key={`nsdot-${lv}`}
+                        className={cn(
+                            'w-[4px] h-[4px] rounded-full transition-colors duration-200',
+                            dist === 0
+                                ? 'bg-cyan-300 shadow-[0_0_5px_rgba(34,211,238,0.85)]'
+                                : dist === 1
+                                ? 'bg-cyan-400/45'
+                                : 'bg-slate-600/75'
+                        )}
+                    />
+                );
+            })}
+        </span>
     );
 }
 
