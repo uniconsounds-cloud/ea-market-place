@@ -226,8 +226,8 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
                                     const px = toX(p.idx);
                                     const py = toY(p.price);
                                     const lineUp = p.angleDeg >= 0;
-                                    const lineWidth = 0.75 + (p.weight / Math.max(1, pivots.length)) * 1.35;
-                                    const lineOpacity = 0.45 + (p.weight / Math.max(1, pivots.length)) * 0.45;
+                                    const ratioW = p.weight / Math.max(1, pivots.length);
+                                    const dotR = 1.5 + ratioW * 2.7; // w1=1.8px .. w8=4.2px
                                     return (
                                         <g key={`fan-${idx}`}>
                                             <line
@@ -236,21 +236,20 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
                                                 x2={nowX}
                                                 y2={nowY}
                                                 stroke={lineUp ? '#34d399' : '#fb7185'}
-                                                strokeWidth={lineWidth}
-                                                strokeDasharray="3 2"
-                                                opacity={lineOpacity}
+                                                strokeWidth="0.9"
+                                                opacity="0.72"
                                             />
                                             <circle
                                                 cx={px}
                                                 cy={py}
-                                                r={1.8 + (p.weight / Math.max(1, pivots.length)) * 1.4}
+                                                r={dotR}
                                                 fill={p.kind === 'H' ? '#fb923c' : '#22d3ee'}
                                                 stroke="#050811"
-                                                strokeWidth="0.8"
+                                                strokeWidth="0.85"
                                             />
                                             <text
                                                 x={px}
-                                                y={p.kind === 'H' ? Math.max(8, py - 4) : Math.min(H - 3, py + 8)}
+                                                y={p.kind === 'H' ? Math.max(8, py - dotR - 2.5) : Math.min(H - 3, py + dotR + 6.5)}
                                                 textAnchor="middle"
                                                 fontSize="6.5"
                                                 fill="#94a3b8"
@@ -261,9 +260,17 @@ export default function SwingSlopeCard({ chart, symbol = 'XAUUSD' }: SwingSlopeC
                                     );
                                 })}
 
-                                {/* Live Now Dot */}
-                                <circle cx={nowX} cy={nowY} r="3.5" fill="#ffffff" stroke="#22d3ee" strokeWidth="1.6" />
-                                <text x={nowX + 5} y={nowY + 2.5} fontSize="7" fontWeight="bold" fill="#22d3ee">
+                                {/* Live Now Dot with rhythmic water-ripple rings */}
+                                <circle cx={nowX} cy={nowY} r="3.5" fill="none" stroke="#22d3ee" strokeWidth="1.2">
+                                    <animate attributeName="r" from="3.5" to="15" dur="2.2s" begin="0s" repeatCount="indefinite" />
+                                    <animate attributeName="opacity" from="0.85" to="0" dur="2.2s" begin="0s" repeatCount="indefinite" />
+                                </circle>
+                                <circle cx={nowX} cy={nowY} r="3.5" fill="none" stroke="#22d3ee" strokeWidth="1.0">
+                                    <animate attributeName="r" from="3.5" to="15" dur="2.2s" begin="1.1s" repeatCount="indefinite" />
+                                    <animate attributeName="opacity" from="0.8" to="0" dur="2.2s" begin="1.1s" repeatCount="indefinite" />
+                                </circle>
+                                <circle cx={nowX} cy={nowY} r="3.3" fill="#ffffff" stroke="#22d3ee" strokeWidth="1.6" />
+                                <text x={nowX + 6} y={nowY + 2.5} fontSize="7" fontWeight="bold" fill="#22d3ee">
                                     {nowPrice.toFixed(digits)}
                                 </text>
                             </svg>
