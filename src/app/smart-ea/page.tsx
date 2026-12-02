@@ -23,6 +23,7 @@ import FreezeExitPlanner from '@/components/freeze-exit-planner';
 import SmartTacticalOverview from '@/components/smart-tactical-overview';
 import HedgeShieldPanel from '@/components/hedge-shield-panel';
 import { PnlVectorVisualizer } from '@/components/pnl-vector-visualizer';
+import SwingSlopeCard from '@/components/swing-slope-card';
 import { supabase } from '@/lib/supabaseClient';
 import { toast } from 'sonner';
 import {
@@ -2734,6 +2735,12 @@ function SmartEACockpitContent() {
                         <RoundHistoryBar
                             rounds={eaState?.round_history}
                             currency={cur}
+                        />
+
+                        {/* Standalone 8-Swing Slope Angle Indicator Preview (No EA binding) */}
+                        <SwingSlopeCard
+                            chart={eaState?.chart}
+                            symbol={eaState?.symbol || 'XAUUSD'}
                         />
                     </div>
 
