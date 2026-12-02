@@ -90,6 +90,7 @@ interface VoteCouncilVoter {
     label: string;
     weight: number;
     vote: 'YES' | 'NO' | 'WAIT' | 'OFF' | string;
+    dir?: 'BUY' | 'SELL' | 'NONE' | string;
 }
 
 interface VoteCouncilState {
@@ -113,6 +114,8 @@ interface VoteCouncilState {
     trend_council?: {
         direction: string;
         yes_w: number;
+        buy_w?: number;
+        sell_w?: number;
         total_w: number;
         voters: VoteCouncilVoter[];
     } | null;
@@ -2388,7 +2391,11 @@ function SmartEACockpitContent() {
                                                                     ) : (
                                                                         <span>•</span>
                                                                     )}
-                                                                    <span>{tc.direction}</span>
+                                                                    <span>
+                                                                        {tc.direction === 'NONE' && ((tc.buy_w ?? 0) > 0 || (tc.sell_w ?? 0) > 0)
+                                                                            ? `TIE (B${tc.buy_w ?? 0}:S${tc.sell_w ?? 0})`
+                                                                            : tc.direction}
+                                                                    </span>
                                                                     <span className="inline-flex items-center gap-[2px]">
                                                                         {[1, 2, 3, 4, 5].map((lv) => (
                                                                             <span
@@ -2427,17 +2434,18 @@ function SmartEACockpitContent() {
                                                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                                                             {tcVoters.map((tv) => {
                                                                 const isYes = tv.vote === 'YES';
-                                                                const isBuyTrend = tc.direction === 'BUY';
-                                                                const isSellTrend = tc.direction === 'SELL';
+                                                                const vDir = tv.dir && tv.dir !== '' ? tv.dir : (isYes ? tc.direction : 'NONE');
+                                                                const isBuyVoter = vDir === 'BUY';
+                                                                const isSellVoter = vDir === 'SELL';
                                                                 const dotsCount = Math.max(1, tv.weight || 1);
                                                                 return (
                                                                     <div
                                                                         key={tv.id}
                                                                         className={cn(
                                                                             'flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-[11px]',
-                                                                            isYes && isBuyTrend
+                                                                            isBuyVoter
                                                                                 ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                                                                                : isYes && isSellTrend
+                                                                                : isSellVoter
                                                                                 ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
                                                                                 : 'border-slate-700/70 bg-slate-900/50 text-slate-400'
                                                                         )}
@@ -2449,11 +2457,11 @@ function SmartEACockpitContent() {
                                                                             <div className="text-[10px] opacity-75 truncate">{tv.label}</div>
                                                                         </div>
                                                                         <div className="flex items-center gap-1 shrink-0">
-                                                                            {isYes && isBuyTrend ? (
+                                                                            {isBuyVoter ? (
                                                                                 <svg viewBox="0 0 8 7" className="w-2.5 h-2.5 text-emerald-400 shrink-0">
                                                                                     <polygon points="4,0 8,7 0,7" fill="currentColor" />
                                                                                 </svg>
-                                                                            ) : isYes && isSellTrend ? (
+                                                                            ) : isSellVoter ? (
                                                                                 <svg viewBox="0 0 8 7" className="w-2.5 h-2.5 text-rose-400 shrink-0">
                                                                                     <polygon points="0,0 8,0 4,7" fill="currentColor" />
                                                                                 </svg>
@@ -2466,9 +2474,9 @@ function SmartEACockpitContent() {
                                                                                         key={`tv-dot-${tv.id}-${idx}`}
                                                                                         className={cn(
                                                                                             'w-[4px] h-[4px] rounded-full',
-                                                                                            isYes && isBuyTrend
+                                                                                            isBuyVoter
                                                                                                 ? 'bg-emerald-400'
-                                                                                                : isYes && isSellTrend
+                                                                                                : isSellVoter
                                                                                                 ? 'bg-rose-400'
                                                                                                 : 'bg-slate-600/80'
                                                                                         )}
