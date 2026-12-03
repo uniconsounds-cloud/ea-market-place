@@ -2325,10 +2325,19 @@ export default function SmartTacticalOverview({
                             );
                         })()}
 
-                        {/* Right (3 parts): Full-Width Vertical PnL Bar + Unclipped Floating Peak Number */}
+                        {/* Right (3 parts): Full-Width Vertical PnL Bar + Unclipped Floating TP/Peak Number */}
                         {(() => {
-                            const curRatio = Math.min(100, Math.round((Math.abs(syncedCyclePnl) / pnlScaleMax) * 100));
-                            const peakRatio = Math.min(97, Math.max(4, Math.round((Math.abs(peakPnlRound) / pnlScaleMax) * 100)));
+                            const isPositive = syncedCyclePnl >= 0;
+                            const hasPositiveTp = isPositive && targetProfit > 0;
+                            const activeScaleMax = isPositive
+                                ? Math.max(5, hasPositiveTp ? targetProfit * 1.25 : 20, Math.abs(syncedCyclePnl) * 1.15)
+                                : pnlScaleMax;
+                            const curRatio = Math.min(100, Math.round((Math.abs(syncedCyclePnl) / activeScaleMax) * 100));
+                            const markerVal = isPositive ? (hasPositiveTp ? targetProfit : syncedCyclePnl) : peakPnlRound;
+                            const markerRatio = Math.min(92, Math.max(4, Math.round((Math.abs(markerVal) / activeScaleMax) * 100)));
+                            const markerTitle = isPositive
+                                ? `TP เป้าปิดรอบ: +${targetProfit.toFixed(1)} ${currency}`
+                                : `Peak ของรอบนี้: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`;
 
                             return (
                                 <div className="flex-[3] min-w-0 relative h-full flex items-center justify-center">
@@ -2336,26 +2345,37 @@ export default function SmartTacticalOverview({
                                         <div
                                             style={{ height: `${curRatio}%` }}
                                             className={`w-full transition-all duration-300 ${
-                                                syncedCyclePnl >= 0
+                                                isPositive
                                                     ? 'bg-gradient-to-t from-emerald-600 to-cyan-300 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
                                                     : 'bg-gradient-to-t from-rose-700 to-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.5)]'
                                             }`}
                                         />
                                         <div
-                                            style={{ bottom: `${peakRatio}%` }}
-                                            title={`Peak ของรอบนี้: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
-                                            className="absolute inset-x-0 h-[2px] bg-amber-300 shadow-[0_0_4px_#fcd34d] z-10"
+                                            style={{ bottom: `${markerRatio}%` }}
+                                            title={markerTitle}
+                                            className={`absolute inset-x-0 h-[2px] z-10 ${
+                                                isPositive
+                                                    ? 'bg-emerald-300 shadow-[0_0_5px_#6ee7b7]'
+                                                    : 'bg-amber-300 shadow-[0_0_4px_#fcd34d]'
+                                            }`}
                                         />
                                     </div>
-                                    {/* Floating Peak Number (outside overflow-hidden so edges never clip) */}
+                                    {/* Floating TP / Peak Number positioned above the line on Y-axis (no background, never covers line) */}
                                     <div
-                                        style={{ bottom: `${Math.min(88, Math.max(8, peakRatio))}%` }}
-                                        title={`Peak สูงสุดของรอบปัจจุบัน: ${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(1)} ${currency}`}
-                                        className="pointer-events-none absolute inset-x-0 translate-y-1/2 flex justify-center z-20"
+                                        style={{ bottom: `calc(${Math.min(86, markerRatio)}% + 3px)` }}
+                                        title={markerTitle}
+                                        className="pointer-events-none absolute inset-x-0 flex justify-center z-20"
                                     >
-                                        <span className="font-mono text-[8px] sm:text-[9.5px] font-extrabold text-amber-200 leading-none tabular-nums tracking-tighter bg-[#030710]/90 border border-amber-400/55 px-1 py-[1px] rounded shadow-md whitespace-nowrap">
-                                            {peakPnlRound >= 0 ? '+' : ''}
-                                            {peakPnlRound.toFixed(0)}
+                                        <span
+                                            className={`font-mono text-[8px] sm:text-[9.5px] font-extrabold leading-none tabular-nums tracking-tighter whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] ${
+                                                isPositive ? 'text-emerald-200' : 'text-amber-200'
+                                            }`}
+                                        >
+                                            {isPositive
+                                                ? hasPositiveTp
+                                                    ? `TP +${targetProfit.toFixed(0)}`
+                                                    : `+${syncedCyclePnl.toFixed(0)}`
+                                                : `${peakPnlRound >= 0 ? '+' : ''}${peakPnlRound.toFixed(0)}`}
                                         </span>
                                     </div>
                                 </div>
