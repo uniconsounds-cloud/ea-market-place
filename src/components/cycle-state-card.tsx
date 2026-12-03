@@ -42,6 +42,8 @@ export interface UnwindStateData {
     basket_net_pnl: number;
     target_profit: number;
     steps_done: number;
+    stage_cap_pct?: number;
+    dd_guard_pct?: number;
     relock_price: number;
     cooldown_sec: number;
     next_action: string;
@@ -554,25 +556,31 @@ export default function CycleStateCard({
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-mono">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px] font-mono">
                             <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5">
                                 <span className="text-slate-400">กลยุทธ์: </span>
                                 <span className="text-cyan-300 font-semibold">
                                     {unwindState?.strategy === 'UNWIND_WITH_TREND'
-                                        ? 'ทยอยปิดฝั่งบวกตามเทรนด์'
-                                        : unwindState?.strategy === 'PAIR_CUT_HEDGE'
-                                        ? 'ตัดคู่ Hedge + ฝั่งบวก'
-                                        : 'รอสัญญาณยืนยัน (>= 3/5)'}
+                                        ? 'Path B: ทยอยปิดฝั่งบวก'
+                                        : 'คงล็อก 0.00 รอกลับตัว'}
                                 </span>
                             </div>
                             <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5">
-                                <span className="text-slate-400">ปลดไปแล้ว: </span>
-                                <span className="text-emerald-300 font-semibold">{unwindState?.steps_done ?? 0} ขั้น</span>
+                                <span className="text-slate-400">ปลด / เพดาน: </span>
+                                <span className="text-emerald-300 font-semibold">
+                                    {unwindState?.steps_done ?? 0} ขั้น (Cap {unwindState?.stage_cap_pct ?? 50}%)
+                                </span>
                             </div>
                             <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5">
-                                <span className="text-slate-400">จุด Re-Lock ฉุกเฉิน: </span>
+                                <span className="text-slate-400">Trailing Re-Lock: </span>
                                 <span className="text-rose-300 font-semibold">
                                     {(unwindState?.relock_price ?? 0) > 0 ? unwindState?.relock_price.toFixed(2) : '-'}
+                                </span>
+                            </div>
+                            <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5">
+                                <span className="text-slate-400">DD Guard 2-Tier: </span>
+                                <span className="text-amber-300 font-semibold">
+                                    +{(unwindState?.dd_guard_pct ?? 1.5).toFixed(1)}%
                                 </span>
                             </div>
                         </div>
