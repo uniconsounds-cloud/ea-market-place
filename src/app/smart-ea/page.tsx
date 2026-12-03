@@ -24,6 +24,7 @@ import SmartTacticalOverview from '@/components/smart-tactical-overview';
 import HedgeShieldPanel from '@/components/hedge-shield-panel';
 import { PnlVectorVisualizer } from '@/components/pnl-vector-visualizer';
 import SwingSlopeCard from '@/components/swing-slope-card';
+import CycleStateCard, { type UnwindStateData } from '@/components/cycle-state-card';
 import { supabase } from '@/lib/supabaseClient';
 import { toast } from 'sonner';
 import {
@@ -82,6 +83,7 @@ interface ActiveConfig {
     hedge_rebound_pts?: number;
     enable_hedge_offset?: boolean;
     pause_after_hedge?: boolean;
+    enable_auto_unwind?: boolean;
     stop_mode: string;
 }
 
@@ -154,6 +156,7 @@ interface EAState {
     active_config: ActiveConfig;
     chart?: SmartChartData | null;
     vote_council?: VoteCouncilState | null;
+    unwind_state?: UnwindStateData | null;
     round_history?: RoundHistoryTuple[] | null;
     last_ping: string;
 }
@@ -823,6 +826,10 @@ function SmartEACockpitContent() {
     const activeHedgeDdPct = isPendingAck && lastCommand?.hedge_dd_percent !== undefined
         ? Number(lastCommand.hedge_dd_percent)
         : (eaState?.active_config?.hedge_dd_percent ?? (parseFloat(hedgeDDPercent) || 20));
+    const activeAutoUnwindEnabled =
+        isPendingAck && lastCommand?.enable_auto_unwind !== undefined
+            ? Boolean(lastCommand.enable_auto_unwind)
+            : (eaState?.unwind_state?.auto_unwind_enabled ?? true);
     const activeAutoHedgeEnabled = eaState?.active_config?.enable_auto_hedge ?? enableAutoHedge;
     const activeCap = eaState?.active_config?.max_both_sides_cap ?? (parseInt(maxBothSidesCap, 10) || 7);
 
@@ -2718,6 +2725,33 @@ function SmartEACockpitContent() {
                             hedgeSide={eaState?.hedge_side || 'NONE'}
                             hedgeLot={Number(eaState?.hedge_lot || 0)}
                             hedgeEntryPx={Number(eaState?.hedge_entry_px || 0)}
+                        />
+
+                        {/* 5-State Cycle Lifecycle & Auto-Unwind Control Card */}
+                        <CycleStateCard
+                            currency={cur}
+                            unwindState={eaState?.unwind_state}
+                            autoUnwindEnabled={activeAutoUnwindEnabled}
+                            frozenSide={eaState?.frozen_side}
+                            protectionFrozen={Boolean(eaState?.protection_frozen)}
+                            hedgeActive={Boolean(eaState?.hedge_active)}
+                            openBuy={eaState?.open_buy || 0}
+                            openSell={eaState?.open_sell || 0}
+                            cyclePnl={eaState?.cycle_pnl || 0}
+                            targetProfit={activeTp}
+                            userHedgeDdPct={activeHedgeDdPct}
+                            voteScorePct={eaState?.vote_council?.score_pct || 0}
+                            votePassPct={eaState?.vote_council?.pass_pct || 70}
+                            sending={sending}
+                            isPendingAck={isPendingAck}
+                            onToggleAutoUnwind={(nextEnabled) => {
+                                sendCommand(
+                                    { enable_auto_unwind: nextEnabled },
+                                    nextEnabled
+                                        ? 'เปิดใช้งานระบบปลด Hedge อัตโนมัติ (AUTO ON)'
+                                        : 'ปิดระบบปลด Hedge อัตโนมัติ — สลับเป็นโหมดคุมเอง (MANUAL)'
+                                );
+                            }}
                         />
 
                         {/* Model A: Unified PnL Stack Vector Axis */}

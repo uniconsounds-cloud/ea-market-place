@@ -105,6 +105,7 @@ export async function POST(req: Request) {
             active_config: body.active_config || {},
             chart: body.chart || null,
             vote_council: body.vote_council || null,
+            unwind_state: body.unwind_state || null,
             round_history: resolvedRoundHistory,
             last_ping: nowIso,
         };
