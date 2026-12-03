@@ -237,6 +237,48 @@ export default function CycleStateCard({
                 })}
             </div>
 
+            {/* Persistent Dynamic Hedge Gate Bar (Visible in ALL states) */}
+            <div className="rounded-xl bg-slate-900/85 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="inline-flex items-center gap-1.5 text-slate-300">
+                        <ShieldAlert className="w-3.5 h-3.5 text-purple-400" />
+                        <span className="text-slate-400">Hedge ตั้งไว้:</span>
+                        <b className="text-slate-100">{baseUserDD.toFixed(1)}%</b>
+                    </span>
+                    <span className="text-slate-600">→</span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="text-slate-400">ระบบคำนวณจริง:</span>
+                        <b className="text-purple-300">{effHedgeDD.toFixed(1)}%</b>
+                        {ddReason === 'RC_HEADROOM' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                                เผื่อระยะ RC (+{Math.max(0, effHedgeDD - baseUserDD).toFixed(1)}%)
+                            </span>
+                        )}
+                        {ddReason === 'HARD_CAP' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                ชน Safety Cap
+                            </span>
+                        )}
+                        {ddReason === 'BASE' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                                ตามค่าที่ตั้ง
+                            </span>
+                        )}
+                    </span>
+                </div>
+                <div className="flex items-center gap-2">
+                    <span className="text-slate-400">DD ปัจจุบัน:</span>
+                    <b className={currDD >= effHedgeDD ? 'text-rose-400' : 'text-amber-300'}>
+                        {currDD.toFixed(2)}%
+                    </b>
+                    <span className="text-[10px] text-slate-400">
+                        {isHedgedPhase
+                            ? '(ล็อก Hedge แล้ว)'
+                            : `(เหลืออีก ${Math.max(0, effHedgeDD - currDD).toFixed(2)}%)`}
+                    </span>
+                </div>
+            </div>
+
             {/* Prominent Banner when Hedge is Active */}
             {isHedgedPhase && (
                 <div
