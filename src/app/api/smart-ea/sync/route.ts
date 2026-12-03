@@ -106,6 +106,7 @@ export async function POST(req: Request) {
             chart: body.chart || null,
             vote_council: body.vote_council || null,
             unwind_state: body.unwind_state || null,
+            cascade: body.cascade || null,
             round_history: resolvedRoundHistory,
             last_ping: nowIso,
         };

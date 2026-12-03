@@ -55,9 +55,29 @@ export interface UnwindStateData {
     };
 }
 
+export interface CascadeTfItem {
+    tf: string;
+    dir: 'UP' | 'DOWN' | 'NEUTRAL' | string;
+    up: number;
+    down: number;
+}
+
+export interface CascadeStateData {
+    enabled: boolean;
+    up_count: number;
+    down_count: number;
+    m15_aligned: 'UP' | 'DOWN' | 'NONE' | string;
+    wave_stage: 'IDLE' | 'EARLY' | 'MID' | 'FULL' | string;
+    dom_dir: 'BUY' | 'SELL' | 'NONE' | string;
+    sr5_dir: 'UP' | 'DOWN' | 'NONE' | string;
+    sr15_dir: 'UP' | 'DOWN' | 'NONE' | string;
+    tfs: CascadeTfItem[];
+}
+
 interface CycleStateCardProps {
     currency: string;
     unwindState?: UnwindStateData | null;
+    cascade?: CascadeStateData | null;
     autoUnwindEnabled: boolean;
     frozenSide?: string;
     protectionFrozen?: boolean;
@@ -90,6 +110,7 @@ function fmtMoney(val: number, currency: string) {
 export default function CycleStateCard({
     currency,
     unwindState,
+    cascade,
     autoUnwindEnabled,
     frozenSide = 'NONE',
     protectionFrozen = false,
@@ -278,6 +299,85 @@ export default function CycleStateCard({
                     </span>
                 </div>
             </div>
+
+            {/* 5-TF Domino Cascade + SR Breakout Trigger Strip (v2.08+) */}
+            {cascade && Array.isArray(cascade.tfs) && cascade.tfs.length > 0 && (
+                <div className="rounded-xl bg-slate-900/90 border border-slate-800/90 p-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                        <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-200">5-TF Domino Cascade</span>
+                            <Badge
+                                variant="outline"
+                                className={`text-[10px] px-1.5 py-0 ${
+                                    cascade.dom_dir === 'BUY'
+                                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                        : cascade.dom_dir === 'SELL'
+                                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                                        : 'border-slate-700 bg-slate-800/70 text-slate-400'
+                                }`}
+                            >
+                                {cascade.wave_stage === 'FULL'
+                                    ? `FULL (${cascade.dom_dir} ${Math.max(cascade.up_count, cascade.down_count)}/5)`
+                                    : cascade.wave_stage === 'MID'
+                                    ? `MID M1→M15 (${cascade.dom_dir})`
+                                    : cascade.wave_stage === 'EARLY'
+                                    ? 'EARLY (M1-M5)'
+                                    : 'IDLE (0-1/5)'}
+                            </Badge>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                                    cascade.sr5_dir === 'UP'
+                                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                        : cascade.sr5_dir === 'DOWN'
+                                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                                        : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                                }`}
+                            >
+                                SR5:{cascade.sr5_dir === 'UP' ? '▲' : cascade.sr5_dir === 'DOWN' ? '▼' : '•'}
+                            </span>
+                            <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                                    cascade.sr15_dir === 'UP'
+                                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                        : cascade.sr15_dir === 'DOWN'
+                                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                                        : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                                }`}
+                            >
+                                SR15:{cascade.sr15_dir === 'UP' ? '▲' : cascade.sr15_dir === 'DOWN' ? '▼' : '•'}
+                            </span>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5 font-mono">
+                        {cascade.tfs.map((item) => {
+                            const isUp = item.dir === 'UP';
+                            const isDn = item.dir === 'DOWN';
+                            return (
+                                <div
+                                    key={item.tf}
+                                    className={`rounded-lg px-2 py-1 border text-center ${
+                                        isUp
+                                            ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-200'
+                                            : isDn
+                                            ? 'bg-rose-500/15 border-rose-500/45 text-rose-200'
+                                            : 'bg-slate-950/70 border-slate-800 text-slate-500'
+                                    }`}
+                                >
+                                    <div className="text-[10px] font-bold">{item.tf}</div>
+                                    <div className="text-[11px] font-extrabold leading-tight">
+                                        {isUp ? '▲ UP' : isDn ? '▼ DN' : '•'}
+                                    </div>
+                                    <div className="text-[9px] opacity-75">
+                                        {isUp ? `${item.up}/3` : isDn ? `${item.down}/3` : '0'}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
 
             {/* Prominent Banner when Hedge is Active */}
             {isHedgedPhase && (

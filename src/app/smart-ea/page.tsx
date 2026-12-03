@@ -24,7 +24,7 @@ import SmartTacticalOverview from '@/components/smart-tactical-overview';
 import HedgeShieldPanel from '@/components/hedge-shield-panel';
 import { PnlVectorVisualizer } from '@/components/pnl-vector-visualizer';
 import SwingSlopeCard from '@/components/swing-slope-card';
-import CycleStateCard, { type UnwindStateData } from '@/components/cycle-state-card';
+import CycleStateCard, { type CascadeStateData, type UnwindStateData } from '@/components/cycle-state-card';
 import { supabase } from '@/lib/supabaseClient';
 import { toast } from 'sonner';
 import {
@@ -157,6 +157,7 @@ interface EAState {
     chart?: SmartChartData | null;
     vote_council?: VoteCouncilState | null;
     unwind_state?: UnwindStateData | null;
+    cascade?: CascadeStateData | null;
     round_history?: RoundHistoryTuple[] | null;
     last_ping: string;
 }
@@ -2731,6 +2732,7 @@ function SmartEACockpitContent() {
                         <CycleStateCard
                             currency={cur}
                             unwindState={eaState?.unwind_state}
+                            cascade={eaState?.cascade}
                             autoUnwindEnabled={activeAutoUnwindEnabled}
                             frozenSide={eaState?.frozen_side}
                             protectionFrozen={Boolean(eaState?.protection_frozen)}
