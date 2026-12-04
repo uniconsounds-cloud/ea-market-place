@@ -2267,7 +2267,7 @@ export default function SmartTacticalOverview({
                             return (
                                 <div
                                     title={`5-TF Domino: ${tooltip}`}
-                                    className={`flex-1 min-w-[12px] max-w-[18px] sm:max-w-[26px] relative rounded-full border px-[1.5px] sm:px-[2px] py-[2px] overflow-hidden shadow-inner flex items-stretch justify-between gap-[1px] sm:gap-[1.5px] ${
+                                    className={`flex-1 min-w-[12px] max-w-[18px] sm:max-w-[26px] relative rounded-lg border px-[1.5px] sm:px-[2px] pt-[3px] pb-[2px] overflow-hidden shadow-inner flex flex-col gap-[2px] ${
                                         allUp
                                             ? 'border-emerald-400/75 bg-emerald-950/70 shadow-[0_0_10px_rgba(16,185,129,0.45)]'
                                             : allDn
@@ -2279,6 +2279,30 @@ export default function SmartTacticalOverview({
                                             : 'border-cyan-500/25 bg-slate-950/90'
                                     }`}
                                 >
+                                    {/* Top ~10%: Ascending 5-Bar Mobile Signal Indicator (Left=M1 shortest -> Right=H1 tallest) */}
+                                    <div className="h-[10%] min-h-[10px] max-h-[14px] w-full flex items-end justify-between gap-[1px] sm:gap-[1.5px] pb-[2px] border-b border-slate-800/80 shrink-0">
+                                        {tfs.map((item, idx) => {
+                                            const barHeights = ['35%', '50%', '66%', '83%', '100%'];
+                                            const isUp = item.dir === 'UP';
+                                            const isDn = item.dir === 'DOWN';
+                                            return (
+                                                <div
+                                                    key={`sigbar-${item.tf}`}
+                                                    style={{ height: barHeights[idx] ?? '100%' }}
+                                                    className={`flex-1 rounded-[1px] ${
+                                                        isUp
+                                                            ? 'bg-emerald-300 shadow-[0_0_3px_rgba(52,211,153,0.85)]'
+                                                            : isDn
+                                                            ? 'bg-rose-300 shadow-[0_0_3px_rgba(251,113,133,0.85)]'
+                                                            : 'bg-slate-500/60'
+                                                    }`}
+                                                />
+                                            );
+                                        })}
+                                    </div>
+
+                                    {/* Bottom ~90%: 5 Vertical TF Domino Spark Lines */}
+                                    <div className="flex-1 min-h-0 w-full flex items-stretch justify-between gap-[1px] sm:gap-[1.5px]">
                                     {tfs.map((item, idx) => {
                                         const isUp = item.dir === 'UP';
                                         const isDn = item.dir === 'DOWN';
@@ -2321,6 +2345,7 @@ export default function SmartTacticalOverview({
                                             </div>
                                         );
                                     })}
+                                    </div>
                                 </div>
                             );
                         })()}
