@@ -2267,7 +2267,10 @@ export default function SmartTacticalOverview({
                                     {tfs.map((item, idx) => {
                                         const isUp = item.dir === 'UP';
                                         const isDn = item.dir === 'DOWN';
-                                        const flowDur = allUp || allDn ? 1.05 : 1.45;
+                                        const votes = isUp ? item.up : isDn ? item.down : 0;
+                                        // 3 speed levels based on the 3 TF votes (1/3 slow, 2/3 medium, 3/3 fast)
+                                        const speedMap: Record<number, number> = { 1: 2.2, 2: 1.35, 3: 0.75 };
+                                        const flowDur = speedMap[Math.max(1, Math.min(3, votes || 2))] ?? 1.35;
                                         const delaySec = idx * 0.14;
 
                                         return (
@@ -2284,7 +2287,7 @@ export default function SmartTacticalOverview({
                                                 {isUp && (
                                                     <div
                                                         style={{
-                                                            animation: `sv-trend-flow-up ${flowDur}s linear -${delaySec.toFixed(2)}s infinite`,
+                                                            animation: `sv-spark-up ${flowDur}s linear -${delaySec.toFixed(2)}s infinite`,
                                                         }}
                                                         className="absolute inset-x-0 h-[36%] rounded-full bg-gradient-to-t from-transparent via-emerald-300 to-cyan-100 shadow-[0_0_5px_rgba(52,211,153,0.95)]"
                                                     />
@@ -2292,7 +2295,7 @@ export default function SmartTacticalOverview({
                                                 {isDn && (
                                                     <div
                                                         style={{
-                                                            animation: `sv-trend-flow-down ${flowDur}s linear -${delaySec.toFixed(2)}s infinite`,
+                                                            animation: `sv-spark-down ${flowDur}s linear -${delaySec.toFixed(2)}s infinite`,
                                                         }}
                                                         className="absolute inset-x-0 h-[36%] rounded-full bg-gradient-to-b from-transparent via-rose-300 to-amber-100 shadow-[0_0_5px_rgba(251,113,133,0.95)]"
                                                     />

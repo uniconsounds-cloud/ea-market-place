@@ -375,6 +375,40 @@
   }
 }
 
+@keyframes sv-spark-up {
+  0% {
+    top: 100%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    top: -36%;
+    opacity: 0;
+  }
+}
+
+@keyframes sv-spark-down {
+  0% {
+    top: -36%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    top: 100%;
+    opacity: 0;
+  }
+}
+
 @keyframes sv-trend-idle-scan {
   0%, 100% {
     transform: translateY(-28%);
