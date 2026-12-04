@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Lock, RefreshCw, RotateCcw } from 'lucide-react';
 import type { SmartChartData } from '@/components/smart-vortex-chart';
 import type { RoundHistoryTuple } from '@/components/round-history-bar';
+import type { CascadeStateData } from '@/components/cycle-state-card';
 import { isGoldMarketOpen } from '@/lib/gold-market';
 
 interface VoteCouncilVoterOverview {
@@ -53,6 +54,7 @@ interface SmartTacticalOverviewProps {
     lotIncrement: number;
     chart?: SmartChartData | null;
     voteCouncil?: VoteCouncilOverview | null;
+    cascade?: CascadeStateData | null;
     roundHistory?: RoundHistoryTuple[] | null;
     isOnline?: boolean;
     isWaitingFreshData?: boolean;
@@ -86,6 +88,7 @@ export default function SmartTacticalOverview({
     lotIncrement,
     chart,
     voteCouncil,
+    cascade,
     roundHistory,
     isOnline = true,
     isWaitingFreshData = false,
@@ -2224,103 +2227,82 @@ export default function SmartTacticalOverview({
                 <div className="col-span-1 flex flex-col justify-between rounded-lg border border-slate-800/90 bg-[#030710]/90 p-[1.5px] sm:p-[2px]">
                     {/* Upper Row: 1/4 Left Trend Flow Conduit + 3/4 Right PnL Bar */}
                     <div className="my-0 flex-1 flex items-stretch gap-[1.5px] min-h-0">
-                        {/* Left (1 part): Vertical Trend Flow Conduit (3-5 Fading Comet Triangles when directional, Oscillating Scanner when NONE) */}
+                        {/* Left (1 part): 5-TF Domino Vertical Spark Conduit (M1, M5, M15, M30, H1) */}
                         {(() => {
-                            const tc = voteCouncil?.trend_council;
-                            const tDir = tc?.direction === 'BUY' || tc?.direction === 'SELL' ? tc.direction : 'NONE';
-                            const tStrength = Math.max(0, Math.min(5, tc?.yes_w ?? 0));
-                            const flowDurations = [2.2, 2.2, 1.75, 1.35, 1.0, 0.72];
-                            const flowDur = flowDurations[tStrength] ?? 1.75;
-                            const isBuyTrend = tDir === 'BUY' && tStrength > 0;
-                            const isSellTrend = tDir === 'SELL' && tStrength > 0;
-                            // 3 triangles for strength 1-2, 4 for 3-4, 5 for strength 5
-                            const trainCount = tStrength >= 5 ? 5 : tStrength >= 3 ? 4 : 3;
-                            const trailOpacities = [1.0, 0.66, 0.38, 0.2, 0.1];
+                            const tfNames = ['M1', 'M5', 'M15', 'M30', 'H1'];
+                            const tfs =
+                                cascade?.tfs && cascade.tfs.length === 5
+                                    ? cascade.tfs
+                                    : tfNames.map((tf, idx) => {
+                                          const tc = voteCouncil?.trend_council;
+                                          const tcDir = tc?.direction === 'BUY' ? 'UP' : tc?.direction === 'SELL' ? 'DOWN' : 'NEUTRAL';
+                                          const tcStr = Math.max(0, Math.min(5, tc?.yes_w ?? 0));
+                                          return { tf, dir: idx < tcStr ? tcDir : 'NEUTRAL', up: 0, down: 0 };
+                                      });
+
+                            const upCnt = tfs.filter((t) => t.dir === 'UP').length;
+                            const dnCnt = tfs.filter((t) => t.dir === 'DOWN').length;
+                            const allUp = upCnt === 5;
+                            const allDn = dnCnt === 5;
+                            const domUp = upCnt > dnCnt && upCnt >= 3;
+                            const domDn = dnCnt > upCnt && dnCnt >= 3;
+
+                            const tooltip = tfs.map((t) => `${t.tf}:${t.dir}`).join(' | ');
 
                             return (
                                 <div
-                                    title={
-                                        tDir !== 'NONE'
-                                            ? `สัญญาณเทรน: ${tDir} ความแรง ${tStrength}/5`
-                                            : 'สัญญาณเทรน: กำลังสแกนหาทิศทาง (0/5)'
-                                    }
-                                    className={`flex-1 min-w-[8px] max-w-[16px] sm:max-w-[24px] relative rounded-full border overflow-hidden shadow-inner ${
-                                        isBuyTrend
-                                            ? 'border-emerald-500/45 bg-gradient-to-t from-emerald-950/90 via-emerald-900/35 to-cyan-950/80'
-                                            : isSellTrend
-                                            ? 'border-rose-500/45 bg-gradient-to-b from-rose-950/90 via-rose-900/35 to-orange-950/80'
-                                            : 'border-cyan-500/25 bg-gradient-to-b from-slate-950 via-slate-900/70 to-slate-950'
+                                    title={`5-TF Domino: ${tooltip}`}
+                                    className={`flex-1 min-w-[12px] max-w-[18px] sm:max-w-[26px] relative rounded-full border px-[1.5px] sm:px-[2px] py-[2px] overflow-hidden shadow-inner flex items-stretch justify-between gap-[1px] sm:gap-[1.5px] ${
+                                        allUp
+                                            ? 'border-emerald-400/75 bg-emerald-950/70 shadow-[0_0_10px_rgba(16,185,129,0.45)]'
+                                            : allDn
+                                            ? 'border-rose-400/75 bg-rose-950/70 shadow-[0_0_10px_rgba(244,63,94,0.45)]'
+                                            : domUp
+                                            ? 'border-emerald-500/40 bg-[#041114]/90'
+                                            : domDn
+                                            ? 'border-rose-500/40 bg-[#14050a]/90'
+                                            : 'border-cyan-500/25 bg-slate-950/90'
                                     }`}
                                 >
-                                    {(isBuyTrend || isSellTrend) && (
-                                        <div
-                                            style={{ opacity: 0.16 + tStrength * 0.11 }}
-                                            className={`absolute inset-0 pointer-events-none ${
-                                                isBuyTrend
-                                                    ? 'bg-gradient-to-t from-emerald-500/40 via-cyan-400/20 to-emerald-400/40'
-                                                    : 'bg-gradient-to-b from-rose-500/40 via-orange-400/20 to-rose-400/40'
-                                            }`}
-                                        />
-                                    )}
+                                    {tfs.map((item, idx) => {
+                                        const isUp = item.dir === 'UP';
+                                        const isDn = item.dir === 'DOWN';
+                                        const flowDur = allUp || allDn ? 1.05 : 1.45;
+                                        const delaySec = idx * 0.14;
 
-                                    {isBuyTrend || isSellTrend ? (
-                                        /* Two staggered comet trains of 3-5 triangles with bright leader + fading trailers */
-                                        [0, 1].map((trainIdx) => {
-                                            const delaySec = trainIdx === 0 ? 0 : -(flowDur / 2);
-                                            return (
-                                                <div
-                                                    key={`ttrain-${trainIdx}`}
-                                                    style={{
-                                                        animation: `${
-                                                            isBuyTrend ? 'sv-trend-flow-up' : 'sv-trend-flow-down'
-                                                        } ${flowDur}s linear ${delaySec.toFixed(2)}s infinite`,
-                                                    }}
-                                                    className={`pointer-events-none absolute inset-0 flex items-center justify-center gap-[2px] ${
-                                                        isBuyTrend ? 'flex-col' : 'flex-col-reverse'
-                                                    }`}
-                                                >
-                                                    {Array.from({ length: trainCount }).map((_, ti) => {
-                                                        const op = trailOpacities[ti] ?? 0.1;
-                                                        const isLeader = ti === 0;
-                                                        return (
-                                                            <svg
-                                                                key={`tri-${trainIdx}-${ti}`}
-                                                                viewBox="0 0 10 9"
-                                                                style={{ opacity: op }}
-                                                                className={`${
-                                                                    isLeader ? 'w-2 h-2 sm:w-2.5 sm:h-2.5' : 'w-1.5 h-1.5 sm:w-2 sm:h-2'
-                                                                } shrink-0 ${
-                                                                    isBuyTrend
-                                                                        ? isLeader
-                                                                            ? 'text-emerald-200 drop-shadow-[0_0_5px_rgba(52,211,153,1)]'
-                                                                            : 'text-emerald-400'
-                                                                        : isLeader
-                                                                        ? 'text-rose-200 drop-shadow-[0_0_5px_rgba(251,113,133,1)]'
-                                                                        : 'text-rose-400'
-                                                                }`}
-                                                            >
-                                                                {isBuyTrend ? (
-                                                                    <polygon points="5,0.5 9.5,8.5 0.5,8.5" fill="currentColor" />
-                                                                ) : (
-                                                                    <polygon points="0.5,0.5 9.5,0.5 5,8.5" fill="currentColor" />
-                                                                )}
-                                                            </svg>
-                                                        );
-                                                    })}
-                                                </div>
-                                            );
-                                        })
-                                    ) : (
-                                        /* Neutral / No Direction Yet: Smooth oscillating scanner pulse */
-                                        <div
-                                            style={{ animation: 'sv-trend-idle-scan 2.2s ease-in-out infinite' }}
-                                            className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1"
-                                        >
-                                            <span className="w-1 h-1 rounded-full bg-cyan-400/35" />
-                                            <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-cyan-300/85 shadow-[0_0_6px_rgba(34,211,238,0.85)]" />
-                                            <span className="w-1 h-1 rounded-full bg-cyan-400/35" />
-                                        </div>
-                                    )}
+                                        return (
+                                            <div
+                                                key={item.tf}
+                                                className={`relative flex-1 h-full rounded-full overflow-hidden ${
+                                                    isUp
+                                                        ? 'bg-emerald-500/20'
+                                                        : isDn
+                                                        ? 'bg-rose-500/20'
+                                                        : 'bg-slate-700/35'
+                                                }`}
+                                            >
+                                                {isUp && (
+                                                    <div
+                                                        style={{
+                                                            animation: `sv-trend-flow-up ${flowDur}s linear -${delaySec.toFixed(2)}s infinite`,
+                                                        }}
+                                                        className="absolute inset-x-0 h-[36%] rounded-full bg-gradient-to-t from-transparent via-emerald-300 to-cyan-100 shadow-[0_0_5px_rgba(52,211,153,0.95)]"
+                                                    />
+                                                )}
+                                                {isDn && (
+                                                    <div
+                                                        style={{
+                                                            animation: `sv-trend-flow-down ${flowDur}s linear -${delaySec.toFixed(2)}s infinite`,
+                                                        }}
+                                                        className="absolute inset-x-0 h-[36%] rounded-full bg-gradient-to-b from-transparent via-rose-300 to-amber-100 shadow-[0_0_5px_rgba(251,113,133,0.95)]"
+                                                    />
+                                                )}
+                                                {!isUp && !isDn && (
+                                                    <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[3px] rounded-full bg-slate-400/50 animate-pulse" />
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             );
                         })()}

@@ -1880,6 +1880,7 @@ function SmartEACockpitContent() {
                         lotIncrement={eaState?.active_config?.lot_increment ?? (parseFloat(lotIncrement) || 0.01)}
                         chart={eaState?.chart}
                         voteCouncil={eaState?.vote_council}
+                        cascade={eaState?.cascade}
                         roundHistory={eaState?.round_history}
                         isOnline={isOnline}
                         isWaitingFreshData={isWaitingFreshData}
