@@ -44,6 +44,8 @@ export interface UnwindStateData {
     steps_done: number;
     stage_cap_pct?: number;
     dd_guard_pct?: number;
+    harvest_count?: number;
+    harvest_armed?: boolean;
     relock_price: number;
     cooldown_sec: number;
     next_action: string;
@@ -74,6 +76,14 @@ export interface CascadeStateData {
     sr5_dir: 'UP' | 'DOWN' | 'NONE' | string;
     sr15_dir: 'UP' | 'DOWN' | 'NONE' | string;
     tfs: CascadeTfItem[];
+    radar?: {
+        sr_zone: 'CLEAR' | 'AT_RES' | 'AT_SUP' | string;
+        res_px: number;
+        sup_px: number;
+        compression: boolean;
+        vol_climax: boolean;
+        sweep: 'NONE' | 'BEAR' | 'BULL' | string;
+    };
 }
 
 interface CycleStateCardProps {
@@ -378,6 +388,41 @@ export default function CycleStateCard({
                             );
                         })}
                     </div>
+                    {cascade.radar && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800/70 text-[10px] font-mono">
+                            <span className="text-slate-400">เรดาร์ M30/H1:</span>
+                            <span
+                                className={`px-1.5 py-0.5 rounded border ${
+                                    cascade.radar.sr_zone === 'AT_RES'
+                                        ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                                        : cascade.radar.sr_zone === 'AT_SUP'
+                                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                        : 'border-slate-800 bg-slate-950/60 text-slate-400'
+                                }`}
+                            >
+                                {cascade.radar.sr_zone === 'AT_RES'
+                                    ? `ชนแนวต้าน ${cascade.radar.res_px.toFixed(2)}`
+                                    : cascade.radar.sr_zone === 'AT_SUP'
+                                    ? `ชนแนวรับ ${cascade.radar.sup_px.toFixed(2)}`
+                                    : 'ทางโล่ง (CLEAR)'}
+                            </span>
+                            {cascade.radar.compression && (
+                                <span className="px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-300">
+                                    Sideway บีบตัว
+                                </span>
+                            )}
+                            {cascade.radar.vol_climax && (
+                                <span className="px-1.5 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/15 text-cyan-300">
+                                    Volume Climax
+                                </span>
+                            )}
+                            {cascade.radar.sweep !== 'NONE' && (
+                                <span className="px-1.5 py-0.5 rounded border border-fuchsia-500/40 bg-fuchsia-500/15 text-fuchsia-300">
+                                    Sweep {cascade.radar.sweep}
+                                </span>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -560,9 +605,11 @@ export default function CycleStateCard({
                             <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5">
                                 <span className="text-slate-400">กลยุทธ์: </span>
                                 <span className="text-cyan-300 font-semibold">
-                                    {unwindState?.strategy === 'UNWIND_WITH_TREND'
-                                        ? 'Path B: ทยอยปิดฝั่งบวก'
-                                        : 'คงล็อก 0.00 รอกลับตัว'}
+                                    {unwindState?.strategy === 'HEDGE_HARVEST'
+                                        ? `เก็บเกี่ยวกำไร Hedge (${unwindState?.harvest_count ?? 0}/2)`
+                                        : unwindState?.strategy === 'UNWIND_WINNER' || unwindState?.strategy === 'UNWIND_WITH_TREND'
+                                        ? 'ทยอยปิดฝั่งกำไร (Unwind Winner)'
+                                        : 'คงล็อก 0.00 รอจังหวะ'}
                                 </span>
                             </div>
                             <div className="rounded-lg bg-slate-950/70 border border-slate-800/80 px-2.5 py-1.5">
