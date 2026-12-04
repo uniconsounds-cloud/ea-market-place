@@ -2323,7 +2323,8 @@ export default function SmartTacticalOverview({
 
                             return (
                                 <div className="flex-[3] min-w-0 relative h-full flex items-center justify-center">
-                                    <div className="relative h-full w-full rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
+                                    {/* PnL Bar narrowed to 80% width so the 100% TP/Peak line crosses clearly across it */}
+                                    <div className="relative h-full w-[80%] rounded bg-slate-900 border border-slate-800 overflow-hidden flex flex-col justify-end">
                                         <div
                                             style={{ height: `${curRatio}%` }}
                                             className={`w-full transition-all duration-300 ${
@@ -2332,16 +2333,17 @@ export default function SmartTacticalOverview({
                                                     : 'bg-gradient-to-t from-rose-700 to-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.5)]'
                                             }`}
                                         />
-                                        <div
-                                            style={{ bottom: `${markerRatio}%` }}
-                                            title={markerTitle}
-                                            className={`absolute inset-x-0 h-[2px] z-10 ${
-                                                isPositive
-                                                    ? 'bg-emerald-300 shadow-[0_0_5px_#6ee7b7]'
-                                                    : 'bg-amber-300 shadow-[0_0_4px_#fcd34d]'
-                                            }`}
-                                        />
                                     </div>
+                                    {/* Full-width (100%) TP / Peak line crossing over the 80% PnL bar */}
+                                    <div
+                                        style={{ bottom: `${markerRatio}%` }}
+                                        title={markerTitle}
+                                        className={`pointer-events-none absolute inset-x-0 h-[2px] z-10 ${
+                                            isPositive
+                                                ? 'bg-emerald-300 shadow-[0_0_5px_#6ee7b7]'
+                                                : 'bg-amber-300 shadow-[0_0_4px_#fcd34d]'
+                                        }`}
+                                    />
                                     {/* Floating TP / Peak Number positioned above the line on Y-axis (no background, never covers line) */}
                                     <div
                                         style={{ bottom: `calc(${Math.min(86, markerRatio)}% + 3px)` }}
