@@ -527,11 +527,12 @@ function SmartEACockpitContent() {
                 if (data.latest_version) setLatestVersion(String(data.latest_version));
                 if (data.download_url) setDownloadUrl(String(data.download_url));
 
-                // Populate form once from live EA or saved command
+                // Populate form once from live EA active_config (or pending un-acked command)
                 if (!formInitialized) {
-                    const src = data.command?.command_seq > 0
-                        ? data.command
-                        : data.state?.active_config;
+                    const hasPendingCmd =
+                        Boolean(data.command?.command_seq) &&
+                        Number(data.command.command_seq) > Number(data.state?.last_ack_seq || 0);
+                    const src = (hasPendingCmd ? data.command : data.state?.active_config) || data.command;
                     if (src) {
                         if (src.first_distance !== undefined) setFirstDistance(String(src.first_distance));
                         if (src.spacing !== undefined) setSpacing(String(src.spacing));
@@ -856,8 +857,35 @@ function SmartEACockpitContent() {
     // Active Collapsible Drawer under Card 1: 'control' | 'setting' | 'planner' | null
     const [activeDrawer, setActiveDrawer] = useState<'control' | 'setting' | 'planner' | null>(null);
     const toggleDrawer = useCallback((drawer: 'control' | 'setting' | 'planner') => {
-        setActiveDrawer((prev) => (prev === drawer ? null : drawer));
-    }, []);
+        setActiveDrawer((prev) => {
+            const next = prev === drawer ? null : drawer;
+            // Always re-sync Setting inputs from the live running EA config when opening Setting
+            // so stale form fields (e.g. Hedge DD%) never accidentally overwrite live values
+            if (next === 'setting') {
+                const src = (isPendingAck && lastCommand ? lastCommand : eaState?.active_config) || lastCommand;
+                if (src) {
+                    if (src.first_distance !== undefined) setFirstDistance(String(src.first_distance));
+                    if (src.spacing !== undefined) setSpacing(String(src.spacing));
+                    if (src.pending_per_side !== undefined) setPendingPerSide(String(src.pending_per_side));
+                    if (src.initial_lot !== undefined) setInitialLot(String(src.initial_lot));
+                    if (src.lot_increment !== undefined) setLotIncrement(String(src.lot_increment));
+                    if (src.step_lot_repeat !== undefined) setStepLotRepeat(String(src.step_lot_repeat));
+                    if (src.max_orders_per_side !== undefined) setMaxOrdersPerSide(String(src.max_orders_per_side));
+                    if (src.enable_armed_lock !== undefined) setEnableArmedLock(Boolean(src.enable_armed_lock));
+                    if (src.armed_lock_trigger !== undefined) setArmedLockTrigger(String(src.armed_lock_trigger));
+                    if (src.lock_opposite_at !== undefined) setLockOppositeAt(String(src.lock_opposite_at));
+                    if (src.enable_auto_hedge !== undefined) setEnableAutoHedge(Boolean(src.enable_auto_hedge));
+                    if (src.hedge_dd_percent !== undefined) setHedgeDDPercent(String(src.hedge_dd_percent));
+                    if (src.pause_after_hedge !== undefined) setPauseAfterHedge(Boolean(src.pause_after_hedge));
+                    const baseTpVal = src.base_target_profit !== undefined ? src.base_target_profit : src.target_profit;
+                    const baseFslVal = src.base_freeze_stop_loss !== undefined ? src.base_freeze_stop_loss : src.freeze_stop_loss;
+                    if (baseTpVal !== undefined) setTargetProfit(String(baseTpVal));
+                    if (baseFslVal !== undefined) setFreezeStopLoss(String(baseFslVal));
+                }
+            }
+            return next;
+        });
+    }, [eaState?.active_config, isPendingAck, lastCommand]);
     const [customTpModalOpen, setCustomTpModalOpen] = useState(false);
     const [customTpVal, setCustomTpVal] = useState<number>(-100);
 
