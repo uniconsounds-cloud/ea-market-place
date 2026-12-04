@@ -909,6 +909,14 @@ export default function SmartTacticalOverview({
         );
     }, [liveCyclePnl, peakPnlRound, targetProfit, freezeStopLoss]);
 
+    const ladderRafRef = useRef<number | null>(null);
+    const pendingLadderRef = useRef<{ half?: number; pan?: number } | null>(null);
+    useEffect(() => {
+        return () => {
+            if (ladderRafRef.current !== null) cancelAnimationFrame(ladderRafRef.current);
+        };
+    }, []);
+
     // How long ago the displayed snapshot was recorded
     const snapshotAgeLabel = useMemo(() => {
         if (!lastPing) return null;
@@ -921,11 +929,7 @@ export default function SmartTacticalOverview({
     }, [lastPing]);
 
     return (
-        <div
-            className={`rounded-xl border border-cyan-500/30 bg-[#050b14]/95 p-1 sm:p-1.5 shadow-[0_0_28px_rgba(6,182,212,0.1)] backdrop-blur-md space-y-1 sm:space-y-1.5 transition-all duration-500 ${
-                isWaitingFreshData ? 'opacity-70 grayscale animate-pulse' : ''
-            }`}
-        >
+        <div className="rounded-xl border border-cyan-500/30 bg-[#050b14]/95 p-1 sm:p-1.5 shadow-[0_0_28px_rgba(6,182,212,0.1)] backdrop-blur-md space-y-1 sm:space-y-1.5">
             {/* Waiting for Sync Banner when displaying cached / 10-min pre-recorded snapshot */}
             {isWaitingFreshData && (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 font-mono text-[10px] sm:text-[11px] text-amber-300">
@@ -1368,20 +1372,31 @@ export default function SmartTacticalOverview({
                             }
 
                             if (g.axis === 'none') {
-                                if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+                                if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
                                 g.didDrag = true;
                                 g.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
                             }
 
                             if (g.axis === 'x') {
-                                // Horizontal drag -> Continuous exponential zoom
+                                // Horizontal drag -> Continuous exponential zoom (rAF-throttled)
                                 const nextHalf = Math.max(20, Math.min(2800, g.startHalfPts * Math.exp(-dx * 0.0085)));
-                                setLadderHalfPts(nextHalf);
+                                pendingLadderRef.current = { ...(pendingLadderRef.current || {}), half: nextHalf };
                             } else if (g.axis === 'y') {
-                                // Vertical drag -> 1:1 Pan up/down to inspect higher/lower point levels
+                                // Vertical drag -> 1:1 Pan up/down (rAF-throttled)
                                 const ptsPerPx = (2 * ladderHalfPts) / Math.max(120, ladderCanvasPx);
                                 const nextPan = Math.max(-5000, Math.min(5000, g.startPanPts + dy * ptsPerPx));
-                                setLadderPanPts(nextPan);
+                                pendingLadderRef.current = { ...(pendingLadderRef.current || {}), pan: nextPan };
+                            }
+
+                            if (ladderRafRef.current === null) {
+                                ladderRafRef.current = requestAnimationFrame(() => {
+                                    ladderRafRef.current = null;
+                                    const p = pendingLadderRef.current;
+                                    pendingLadderRef.current = null;
+                                    if (!p) return;
+                                    if (p.half !== undefined) setLadderHalfPts(p.half);
+                                    if (p.pan !== undefined) setLadderPanPts(p.pan);
+                                });
                             }
                         }}
                         onPointerUp={(e) => {
@@ -1613,7 +1628,7 @@ export default function SmartTacticalOverview({
 
                                     {/* Crisp Non-Stretched HTML Markers & Labels */}
                                     {isLadderActive ? (
-                                        <div className="pointer-events-none absolute inset-0 bg-[#030710]/45 backdrop-blur-[0.5px] z-20 overflow-hidden">
+                                        <div className="pointer-events-none absolute inset-0 bg-[#030710]/50 z-20 overflow-hidden">
                                             {/* Half-Width Open Order Reference Lines (Right 50%, matching main line chart) */}
                                             {spark.openOrders.map((o, idx) => {
                                                 if (o.p < activeMinP || o.p > activeMaxP) return null;
