@@ -1490,6 +1490,52 @@ function SmartEACockpitContent() {
                         {!isWaitingFreshData && activeDrawer === 'setting' && (
                             <div className="p-2.5 sm:p-3 border-t border-cyan-500/20 animate-in fade-in-50 duration-200">
                                 <form onSubmit={handleUpdateSettings} className="space-y-2.5 sm:space-y-3 font-mono">
+                                    {/* 5 Capital Presets ($200 - $1000) */}
+                                    <div className="rounded-xl bg-slate-950/75 border border-cyan-500/25 p-2 space-y-1.5">
+                                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                                            <span className="font-bold text-cyan-300">ชุดตั้งค่าตามขนาดทุน (Capital Presets)</span>
+                                            <span>กดเลือกแล้วกดบันทึกเพื่อส่งลง EA</span>
+                                        </div>
+                                        <div className="grid grid-cols-5 gap-1">
+                                            {[1, 2, 3, 4, 5].map((mult) => {
+                                                const capUsd = mult * 200;
+                                                const pLot = (0.01 * mult).toFixed(2);
+                                                const pTp = String(20 * mult);
+                                                const isMatched =
+                                                    Math.abs((parseFloat(initialLot) || 0) - 0.01 * mult) < 0.001 &&
+                                                    Math.abs((parseFloat(targetProfit) || 0) - 20 * mult) < 0.5;
+                                                return (
+                                                    <button
+                                                        key={capUsd}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setFirstDistance('100');
+                                                            setSpacing('60');
+                                                            setPendingPerSide('2');
+                                                            setInitialLot(pLot);
+                                                            setLotIncrement(pLot);
+                                                            setStepLotRepeat('2');
+                                                            setTargetProfit(pTp);
+                                                            setEnableArmedLock(true);
+                                                            setArmedLockTrigger('7');
+                                                            setLockOppositeAt('10');
+                                                            setMaxOrdersPerSide('18');
+                                                            setEnableAutoHedge(true);
+                                                            setHedgeDDPercent('10');
+                                                        }}
+                                                        className={`rounded-lg py-1.5 px-1 border text-center transition-all ${
+                                                            isMatched
+                                                                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-[0_0_8px_rgba(34,211,238,0.2)]'
+                                                                : 'bg-slate-900/80 hover:bg-slate-800 border-slate-800 text-slate-300'
+                                                        }`}
+                                                    >
+                                                        <div className="text-[11px] font-extrabold">${capUsd}</div>
+                                                        <div className="text-[9px] text-slate-400">{pLot}L / TP{pTp}</div>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
                                     <div className="grid grid-cols-2 gap-2">
                                         {/* 1. First Dist */}
                                         <div className="space-y-1">
