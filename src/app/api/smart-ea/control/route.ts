@@ -263,9 +263,12 @@ export async function POST(req: Request) {
         const nextBaseFsl = isSettingSave
             ? (body.base_freeze_stop_loss !== undefined ? Number(body.base_freeze_stop_loss) : nextFsl)
             : prevBaseFsl;
-        const nextBaseHdd = isSettingSave
-            ? (body.base_hedge_dd_percent !== undefined ? Number(body.base_hedge_dd_percent) : nextHdd)
-            : prevBaseHdd;
+        const nextBaseHdd =
+            body.hedge_dd_percent !== undefined
+                ? nextHdd
+                : isSettingSave
+                ? (body.base_hedge_dd_percent !== undefined ? Number(body.base_hedge_dd_percent) : nextHdd)
+                : prevBaseHdd;
         const nextExitOverrideActive = isExitOverride
             ? true
             : isSettingSave
