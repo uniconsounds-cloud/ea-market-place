@@ -34,7 +34,7 @@ interface FreezeExitPlannerProps {
     currentHedgeDdPct?: number;
     chart?: SmartChartData | null;
     sending?: boolean;
-    onApply: (newTp: number, newSl: number, newHedgeDdPct?: number) => void;
+    onApply: (newTp: number, newSl: number, newHedgeDdPct?: number, newEnableAutoHedge?: boolean) => void;
 }
 
 interface SimPoint {
@@ -69,6 +69,7 @@ export default function FreezeExitPlanner({
 }: FreezeExitPlannerProps) {
     const [draftTp, setDraftTp] = useState<number>(currentTp);
     const [draftSl, setDraftSl] = useState<number>(currentSl);
+    const [draftHedgeEnabled, setDraftHedgeEnabled] = useState<boolean>(enableAutoHedge);
     const [draftHedgeDd, setDraftHedgeDd] = useState<number>(currentHedgeDdPct);
     const [activeMode, setActiveMode] = useState<'TP' | 'SL'>('SL');
     const [rangePts, setRangePts] = useState<number>(2000);
@@ -79,9 +80,10 @@ export default function FreezeExitPlanner({
         if (open) {
             setDraftTp(currentTp);
             setDraftSl(currentSl);
+            setDraftHedgeEnabled(enableAutoHedge);
             setDraftHedgeDd(currentHedgeDdPct);
         }
-    }, [open, currentTp, currentSl, currentHedgeDdPct]);
+    }, [open, currentTp, currentSl, enableAutoHedge, currentHedgeDdPct]);
 
     const digits = chart?.digits ?? 2;
     const pointSize = Math.pow(10, -digits);
@@ -395,8 +397,8 @@ export default function FreezeExitPlanner({
     const slMatch = useMemo(() => (draftSl < 0 ? findClosestPoint(draftSl) : null), [sim.points, draftSl]);
     const hedgeTargetMoney = balance > 0 ? -(balance * (draftHedgeDd / 100)) : 0;
     const hedgeMatch = useMemo(
-        () => (enableAutoHedge && hedgeTargetMoney < 0 ? findClosestPoint(hedgeTargetMoney) : null),
-        [enableAutoHedge, hedgeTargetMoney, sim.points]
+        () => (draftHedgeEnabled && hedgeTargetMoney < 0 ? findClosestPoint(hedgeTargetMoney) : null),
+        [draftHedgeEnabled, hedgeTargetMoney, sim.points]
     );
 
     // Smart recommended values
@@ -653,7 +655,7 @@ export default function FreezeExitPlanner({
                         )}
 
                         {/* Selected Hedge Trigger Line */}
-                        {enableAutoHedge && hedgeMatch && (
+                        {draftHedgeEnabled && hedgeMatch && (
                             <g>
                                 <line
                                     x1={PAD_L}
@@ -850,7 +852,8 @@ export default function FreezeExitPlanner({
                                             onApply(
                                                 smartTpRec.tp,
                                                 draftSl,
-                                                enableAutoHedge ? draftHedgeDd : undefined
+                                                draftHedgeDd,
+                                                draftHedgeEnabled
                                             );
                                         }}
                                         className="h-7 text-[10px] px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
@@ -890,46 +893,71 @@ export default function FreezeExitPlanner({
                     </div>
                 </div>
 
-                {/* Auto Hedge DD% Controls (Visible when Auto Hedge is enabled) */}
-                {enableAutoHedge && (
-                    <div className="rounded-xl border border-purple-500/35 bg-purple-950/20 p-2.5 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] font-mono">
-                            <span className="flex items-center gap-1 font-bold text-purple-300">
-                                HEDGE TRIGGER: -{draftHedgeDd}% ({Math.round(hedgeTargetMoney)} {currency})
-                            </span>
-                            <span className="text-[10px] text-purple-200/85">
-                                {hedgeMatch
-                                    ? `~${hedgeMatch.price.toFixed(digits)} (${hedgeMatch.deltaPts > 0 ? `+${hedgeMatch.deltaPts}` : hedgeMatch.deltaPts} pt)`
-                                    : 'นอกช่วงกราฟจำลอง'}
-                            </span>
-                        </div>
-                        <input
-                            type="range"
-                            min={5}
-                            max={60}
-                            step={0.5}
-                            value={draftHedgeDd}
-                            onChange={(e) => setDraftHedgeDd(Number(e.target.value))}
-                            className="w-full accent-purple-400 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
-                        />
-                        <div className="flex flex-wrap gap-1.5">
-                            {[15, 20, 25, 30, 35].map((pct) => (
-                                <Button
-                                    key={pct}
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setDraftHedgeDd(pct)}
-                                    className={`h-6 text-[10px] px-2 border-purple-500/40 hover:bg-purple-500/20 ${
-                                        draftHedgeDd === pct ? 'bg-purple-500/30 text-white' : 'text-purple-200'
-                                    }`}
-                                >
-                                    -{pct}%
-                                </Button>
-                            ))}
+                {/* Auto Hedge Shield Controls (Always visible so user can toggle ON/OFF & adjust DD%) */}
+                <div className="rounded-xl border border-purple-500/35 bg-purple-950/20 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                        <span className="flex items-center gap-1.5 font-bold text-purple-300">
+                            {draftHedgeEnabled
+                                ? `HEDGE TRIGGER: -${draftHedgeDd}% (${Math.round(hedgeTargetMoney)} ${currency})`
+                                : 'AUTO HEDGE SHIELD: ปิด (OFF)'}
+                        </span>
+                        <div className="flex items-center gap-2">
+                            {draftHedgeEnabled && (
+                                <span className="text-[10px] text-purple-200/85">
+                                    {hedgeMatch
+                                        ? `~${hedgeMatch.price.toFixed(digits)} (${hedgeMatch.deltaPts > 0 ? `+${hedgeMatch.deltaPts}` : hedgeMatch.deltaPts} pt)`
+                                        : 'นอกช่วงกราฟจำลอง'}
+                                </span>
+                            )}
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setDraftHedgeEnabled((prev) => !prev)}
+                                className={`h-6 text-[10px] px-2 font-bold ${
+                                    draftHedgeEnabled
+                                        ? 'border-purple-400/70 bg-purple-500/25 text-purple-100 hover:bg-purple-500/35'
+                                        : 'border-slate-600 bg-slate-800/70 text-slate-300 hover:bg-slate-700/70'
+                                }`}
+                            >
+                                {draftHedgeEnabled ? 'เปิดอยู่ (คลิกเพื่อปิด)' : 'ปิดอยู่ (คลิกเพื่อเปิด)'}
+                            </Button>
                         </div>
                     </div>
-                )}
+                    {draftHedgeEnabled ? (
+                        <>
+                            <input
+                                type="range"
+                                min={5}
+                                max={90}
+                                step={0.5}
+                                value={draftHedgeDd}
+                                onChange={(e) => setDraftHedgeDd(Number(e.target.value))}
+                                className="w-full accent-purple-400 h-1.5 bg-slate-800 rounded-lg cursor-pointer"
+                            />
+                            <div className="flex flex-wrap gap-1.5">
+                                {[10, 20, 35, 50, 80].map((pct) => (
+                                    <Button
+                                        key={pct}
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setDraftHedgeDd(pct)}
+                                        className={`h-6 text-[10px] px-2 border-purple-500/40 hover:bg-purple-500/20 ${
+                                            draftHedgeDd === pct ? 'bg-purple-500/30 text-white' : 'text-purple-200'
+                                        }`}
+                                    >
+                                        -{pct}%
+                                    </Button>
+                                ))}
+                            </div>
+                        </>
+                    ) : (
+                        <p className="text-[10px] text-slate-400 font-mono">
+                            เมื่อกดยืนยันด้านล่าง EA จะหยุดเปิดไม้ Hedge อัตโนมัติ (เหมาะสำหรับปิดไม้ Hedge ด้วยตัวเองไม่ให้เด้งออกซ้ำ)
+                        </p>
+                    )}
+                </div>
 
                 {/* Instant Close Warning Banner (Blinking alert when TP or Freeze SL will fire immediately) */}
                 {(willTriggerImmediately || willTriggerSlOnFreeze) && (
@@ -995,6 +1023,8 @@ export default function FreezeExitPlanner({
                             onClick={() => {
                                 setDraftTp(currentTp);
                                 setDraftSl(currentSl);
+                                setDraftHedgeEnabled(enableAutoHedge);
+                                setDraftHedgeDd(currentHedgeDdPct);
                             }}
                             className="text-slate-400 hover:text-slate-200 text-xs"
                         >
@@ -1007,7 +1037,7 @@ export default function FreezeExitPlanner({
                         size="sm"
                         disabled={sending}
                         onClick={() => {
-                            onApply(draftTp, draftSl, enableAutoHedge ? draftHedgeDd : undefined);
+                            onApply(draftTp, draftSl, draftHedgeDd, draftHedgeEnabled);
                             onOpenChange(false);
                         }}
                         className={`font-bold hover:opacity-95 text-xs px-4 ${

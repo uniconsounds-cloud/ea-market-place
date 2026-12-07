@@ -527,11 +527,11 @@ function SmartEACockpitContent() {
                 if (data.latest_version) setLatestVersion(String(data.latest_version));
                 if (data.download_url) setDownloadUrl(String(data.download_url));
 
-                // Populate form once from live EA active_config (or pending un-acked command)
-                if (!formInitialized) {
-                    const hasPendingCmd =
-                        Boolean(data.command?.command_seq) &&
-                        Number(data.command.command_seq) > Number(data.state?.last_ack_seq || 0);
+                // Continuously keep form fields synced with live EA active_config (unless user is currently editing Setting or a command is pending Ack)
+                const hasPendingCmd =
+                    Boolean(data.command?.command_seq) &&
+                    Number(data.command.command_seq) > Number(data.state?.last_ack_seq || 0);
+                if (!formInitialized || (activeDrawer !== 'setting' && !hasPendingCmd)) {
                     const src = (hasPendingCmd ? data.command : data.state?.active_config) || data.command;
                     if (src) {
                         if (src.first_distance !== undefined) setFirstDistance(String(src.first_distance));
@@ -832,7 +832,9 @@ function SmartEACockpitContent() {
         isPendingAck && lastCommand?.enable_auto_unwind !== undefined
             ? Boolean(lastCommand.enable_auto_unwind)
             : (eaState?.unwind_state?.auto_unwind_enabled ?? true);
-    const activeAutoHedgeEnabled = eaState?.active_config?.enable_auto_hedge ?? enableAutoHedge;
+    const activeAutoHedgeEnabled = isPendingAck && (lastCommand as any)?.enable_auto_hedge !== undefined
+        ? Boolean((lastCommand as any).enable_auto_hedge)
+        : (eaState?.active_config?.enable_auto_hedge ?? enableAutoHedge);
     const activeCap = eaState?.active_config?.max_both_sides_cap ?? (parseInt(maxBothSidesCap, 10) || 7);
 
     // Semantic numeric version comparison: > 0 means latest > current
@@ -1916,7 +1918,7 @@ function SmartEACockpitContent() {
                             currentHedgeDdPct={activeHedgeDdPct}
                             chart={eaState?.chart}
                             sending={sending}
-                            onApply={(newTp, newSl, newHedgeDdPct) => {
+                            onApply={(newTp, newSl, newHedgeDdPct, newEnableAutoHedge) => {
                                 const payload: Record<string, any> = {
                                     target_profit: newTp,
                                     freeze_stop_loss: newSl,
@@ -1925,10 +1927,15 @@ function SmartEACockpitContent() {
                                 };
                                 if (newHedgeDdPct !== undefined) {
                                     payload.hedge_dd_percent = newHedgeDdPct;
+                                    setHedgeDDPercent(String(newHedgeDdPct));
+                                }
+                                if (newEnableAutoHedge !== undefined) {
+                                    payload.enable_auto_hedge = newEnableAutoHedge;
+                                    setEnableAutoHedge(newEnableAutoHedge);
                                 }
                                 sendCommand(
                                     payload,
-                                    `อัปเดตแผนปิดรอบนี้แล้ว: TP = ${newTp} ${cur} | Freeze SL = ${newSl < 0 ? `${newSl} ${cur}` : 'ปิด'}${newHedgeDdPct !== undefined ? ` | Hedge = -${newHedgeDdPct}%` : ''} (จบรอบนี้จะรีเซ็ตกลับเป็นค่า Setting อัตโนมัติ)`
+                                    `อัปเดตแผนปิดรอบนี้แล้ว: TP = ${newTp} ${cur} | Freeze SL = ${newSl < 0 ? `${newSl} ${cur}` : 'ปิด'}${newEnableAutoHedge === false ? ' | Auto Hedge = ปิด' : (newHedgeDdPct !== undefined ? ` | Hedge = -${newHedgeDdPct}%` : '')}`
                                 );
                             }}
                         />
