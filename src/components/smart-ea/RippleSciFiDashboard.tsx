@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isGoldMarketOpen } from '@/lib/gold-market';
 import { toast } from 'sonner';
 import {
     Activity,
@@ -102,6 +103,19 @@ const SPACING_MODES = [
     { value: 4, label: '4: Fibonacci Reverse' },
 ];
 
+function compareVersions(a: string, b: string): number {
+    const pa = String(a || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+        const va = pa[i] || 0;
+        const vb = pb[i] || 0;
+        if (va > vb) return 1;
+        if (va < vb) return -1;
+    }
+    return 0;
+}
+
 export default function RippleSciFiDashboard({
     port,
     onChangePort,
@@ -114,6 +128,9 @@ export default function RippleSciFiDashboard({
     const [isOnline, setIsOnline] = useState(false);
     const [eaState, setEaState] = useState<RippleEAState | null>(null);
     const [lastCmd, setLastCmd] = useState<any>(null);
+    const [latestVersion, setLatestVersion] = useState<string>('1.07');
+    const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+    const [clockNow, setClockNow] = useState<Date>(() => new Date());
     const [showSettings, setShowSettings] = useState(false);
     const [saving, setSaving] = useState(false);
     const [formInit, setFormInit] = useState(false);
@@ -149,6 +166,8 @@ export default function RippleSciFiDashboard({
             const st: RippleEAState | null = data.state || null;
             setEaState(st);
             setLastCmd(data.command || null);
+            if (data.latest_version) setLatestVersion(String(data.latest_version));
+            if (data.download_url) setDownloadUrl(String(data.download_url));
             onDetectedState?.(st);
 
             if (st) {
@@ -197,7 +216,11 @@ export default function RippleSciFiDashboard({
     useEffect(() => {
         fetchControl();
         const timer = setInterval(fetchControl, 5000);
-        return () => clearInterval(timer);
+        const clockTimer = setInterval(() => setClockNow(new Date()), 10000);
+        return () => {
+            clearInterval(timer);
+            clearInterval(clockTimer);
+        };
     }, [fetchControl]);
 
     // Sci-Fi 16-Leg x 7-Segment Concentric Canvas Animation
@@ -413,6 +436,10 @@ export default function RippleSciFiDashboard({
         Number(eaState?.last_ack_seq || 0) >= Number(lastCmd.command_seq);
     const legsArr = eaState?.legs || [];
     const maxLegs = eaState?.max_legs || 16;
+    const isMarketOpenNow = isGoldMarketOpen(clockNow);
+    const needsUpdate = Boolean(
+        eaState?.ea_version && compareVersions(latestVersion, eaState.ea_version) > 0
+    );
 
     return (
         <div className="space-y-3 text-slate-100">
@@ -426,13 +453,47 @@ export default function RippleSciFiDashboard({
                             }`}
                         />
                         <div>
-                            <div className="flex items-center gap-2 font-mono">
+                            <div className="flex flex-wrap items-center gap-2 font-mono">
                                 <span className="text-sm font-extrabold text-cyan-300 tracking-wide">
-                                    SMART RIPPLE v{eaState?.ea_version || '1.07'}
+                                    SMART RIPPLE v{eaState?.ea_version || latestVersion}
                                 </span>
                                 <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-300">
                                     PORT {port}
                                 </span>
+                                {needsUpdate ? (
+                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[10px]">
+                                        <span className="bg-amber-500 text-slate-950 font-bold px-1 rounded text-[9px]">
+                                            UPDATE v{latestVersion}
+                                        </span>
+                                        {downloadUrl && (
+                                            <a
+                                                href={downloadUrl}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="underline font-bold text-amber-300 hover:text-white"
+                                            >
+                                                โหลด
+                                            </a>
+                                        )}
+                                    </span>
+                                ) : (
+                                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-300">
+                                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                                        เวอร์ชันล่าสุด
+                                    </span>
+                                )}
+                                {isMarketOpenNow ? (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+                                        SYNC {eaState?.sync_interval_sec || 15}s
+                                    </span>
+                                ) : (
+                                    <span
+                                        title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"
+                                        className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-bold"
+                                    >
+                                        ตลาดปิด
+                                    </span>
+                                )}
                                 {eaState?.paused && (
                                     <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold">
                                         PAUSED
