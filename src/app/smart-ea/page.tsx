@@ -396,7 +396,13 @@ function SmartEACockpitContent() {
 
     const [portInput, setPortInput] = useState(initialPortParam);
     const [activePort, setActivePort] = useState(initialPortParam);
-    const [eaEngine, setEaEngine] = useState<'vortex' | 'ripple'>('vortex');
+    const [eaEngine, setEaEngine] = useState<'vortex' | 'ripple' | null>(() => {
+        if (typeof window !== 'undefined' && initialPortParam) {
+            const cached = localStorage.getItem(`smart_ea_engine_${initialPortParam}`);
+            if (cached === 'ripple' || cached === 'vortex') return cached;
+        }
+        return null;
+    });
     const [loading, setLoading] = useState(false);
     const [sending, setSending] = useState(false);
     const [isOnline, setIsOnline] = useState(false);
@@ -506,7 +512,16 @@ function SmartEACockpitContent() {
     }, [initialPortParam]);
 
     useEffect(() => {
-        if (!activePort) return;
+        if (!activePort) {
+            setEaEngine(null);
+            return;
+        }
+        if (typeof window !== 'undefined') {
+            const cached = localStorage.getItem(`smart_ea_engine_${activePort}`);
+            if (cached === 'ripple' || cached === 'vortex') {
+                setEaEngine(cached);
+            }
+        }
         let cancelled = false;
         (async () => {
             try {
@@ -518,13 +533,15 @@ function SmartEACockpitContent() {
                 if (cancelled) return;
                 const svPing = svData?.state?.last_ping ? new Date(svData.state.last_ping).getTime() : 0;
                 const rpPing = rpData?.state?.last_ping ? new Date(rpData.state.last_ping).getTime() : 0;
-                if (rpPing > 0 && rpPing >= svPing) {
-                    setEaEngine('ripple');
-                } else if (svPing > rpPing) {
-                    setEaEngine('vortex');
+                const detected: 'vortex' | 'ripple' = rpPing > 0 && rpPing >= svPing ? 'ripple' : 'vortex';
+                setEaEngine(detected);
+                if (typeof window !== 'undefined') {
+                    localStorage.setItem(`smart_ea_engine_${activePort}`, detected);
                 }
             } catch {
-                // ignore auto-detect errors
+                if (!cancelled) {
+                    setEaEngine((prev) => prev || 'vortex');
+                }
             }
         })();
         return () => { cancelled = true; };
@@ -630,8 +647,10 @@ function SmartEACockpitContent() {
         } catch {
             // ignore parse error
         }
-        fetchTelemetry(activePort);
-    }, [activePort, fetchTelemetry]);
+        if (eaEngine === 'vortex') {
+            fetchTelemetry(activePort);
+        }
+    }, [activePort, eaEngine, fetchTelemetry]);
 
     const isWaitingFreshData = Boolean(
         activePort &&
@@ -645,12 +664,12 @@ function SmartEACockpitContent() {
     );
 
     useEffect(() => {
-        if (!activePort) return;
+        if (!activePort || eaEngine !== 'vortex') return;
         // Poll faster (5s) while waiting for initial fresh sync after opening page, then 15s live mode
         const pollMs = isWaitingFreshData ? 5000 : 15000;
         const timer = setInterval(() => fetchTelemetry(activePort), pollMs);
         return () => clearInterval(timer);
-    }, [activePort, isWaitingFreshData, fetchTelemetry]);
+    }, [activePort, eaEngine, isWaitingFreshData, fetchTelemetry]);
 
     // Reset live profit jitter on each real MT5 snapshot & pulse gently when positions are open
     useEffect(() => {
@@ -1050,6 +1069,13 @@ function SmartEACockpitContent() {
                                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'LINK'}
                             </Button>
                         </form>
+                    </CardContent>
+                </Card>
+            ) : eaEngine === null ? (
+                <Card className="border-cyan-500/30 bg-[#070b16]/95 text-slate-100">
+                    <CardContent className="py-12 text-center font-mono text-xs text-cyan-300 flex items-center justify-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        กำลังตรวจจับระบบ EA ของพอร์ต {activePort}...
                     </CardContent>
                 </Card>
             ) : eaEngine === 'ripple' ? (
