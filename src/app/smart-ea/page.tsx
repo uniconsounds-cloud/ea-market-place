@@ -520,6 +520,8 @@ function SmartEACockpitContent() {
                 const rpPing = rpData?.state?.last_ping ? new Date(rpData.state.last_ping).getTime() : 0;
                 if (rpPing > 0 && rpPing >= svPing) {
                     setEaEngine('ripple');
+                } else if (svPing > rpPing) {
+                    setEaEngine('vortex');
                 }
             } catch {
                 // ignore auto-detect errors
@@ -1026,32 +1028,6 @@ function SmartEACockpitContent() {
                 </a>
 
                 <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center rounded-full bg-slate-900/90 border border-cyan-500/25 p-0.5 text-[10px] font-mono">
-                        <button
-                            type="button"
-                            onClick={() => setEaEngine('vortex')}
-                            className={cn(
-                                'px-2.5 py-0.5 rounded-full transition-all',
-                                eaEngine === 'vortex'
-                                    ? 'bg-cyan-500 text-slate-950 font-bold'
-                                    : 'text-slate-400 hover:text-cyan-200'
-                            )}
-                        >
-                            Vortex
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setEaEngine('ripple')}
-                            className={cn(
-                                'px-2.5 py-0.5 rounded-full transition-all',
-                                eaEngine === 'ripple'
-                                    ? 'bg-emerald-400 text-slate-950 font-bold'
-                                    : 'text-slate-400 hover:text-emerald-200'
-                            )}
-                        >
-                            Ripple
-                        </button>
-                    </div>
                     <span className="text-[10px] sm:text-[11px] font-mono font-semibold tracking-wider text-cyan-400/90 bg-cyan-500/10 border border-cyan-500/25 px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
                         Monitor &amp; Control
@@ -1077,15 +1053,7 @@ function SmartEACockpitContent() {
                     </CardContent>
                 </Card>
             ) : eaEngine === 'ripple' ? (
-                <RippleSciFiDashboard
-                    port={activePort}
-                    onChangePort={() => {
-                        setActivePort('');
-                        if (typeof window !== 'undefined') {
-                            localStorage.removeItem('smart_ea_port');
-                        }
-                    }}
-                />
+                <RippleSciFiDashboard port={activePort} />
             ) : (
                 <>
                     {/* 🎛️ Unified Top Cockpit Card: Clock + Telemetry + Version + Tactical Status (LINK / CFG / MODE) */}

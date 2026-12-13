@@ -5,10 +5,10 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { isGoldMarketOpen } from '@/lib/gold-market';
+import { Badge } from '@/components/ui/badge';
+import { getGoldSessionRemainingPct, isGoldMarketOpen } from '@/lib/gold-market';
 import { toast } from 'sonner';
 import {
-    Activity,
     AlertTriangle,
     CheckCircle2,
     Loader2,
@@ -17,6 +17,8 @@ import {
     RefreshCw,
     Settings2,
     ShieldAlert,
+    Wifi,
+    WifiOff,
     Zap,
 } from 'lucide-react';
 
@@ -216,7 +218,7 @@ export default function RippleSciFiDashboard({
     useEffect(() => {
         fetchControl();
         const timer = setInterval(fetchControl, 5000);
-        const clockTimer = setInterval(() => setClockNow(new Date()), 10000);
+        const clockTimer = setInterval(() => setClockNow(new Date()), 1000);
         return () => {
             clearInterval(timer);
             clearInterval(clockTimer);
@@ -437,138 +439,205 @@ export default function RippleSciFiDashboard({
     const legsArr = eaState?.legs || [];
     const maxLegs = eaState?.max_legs || 16;
     const isMarketOpenNow = isGoldMarketOpen(clockNow);
+    const remainingMarketPct = getGoldSessionRemainingPct(clockNow);
     const needsUpdate = Boolean(
         eaState?.ea_version && compareVersions(latestVersion, eaState.ea_version) > 0
     );
 
+    const balanceVal = eaState?.balance ?? 0;
+    const equityVal = eaState?.equity ?? 0;
+    const safeBalance = balanceVal > 0 ? balanceVal : 1;
+    const floatingPnlPct = (totalP / safeBalance) * 100;
+
+    const secAngle = clockNow.getSeconds() * 6;
+    const minAngle = clockNow.getMinutes() * 6 + clockNow.getSeconds() * 0.1;
+    const hrAngle = (clockNow.getHours() % 12) * 30 + clockNow.getMinutes() * 0.5;
+
     return (
         <div className="space-y-3 text-slate-100">
-            {/* Top Cockpit Bar */}
-            <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-r from-[#070d1c] via-[#061428] to-[#070d1c] p-3 shadow-[0_0_25px_rgba(6,182,212,0.12)]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                        <span
-                            className={`w-2.5 h-2.5 rounded-full ${
-                                isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'
-                            }`}
-                        />
-                        <div>
-                            <div className="flex flex-wrap items-center gap-2 font-mono">
-                                <span className="text-sm font-extrabold text-cyan-300 tracking-wide">
-                                    SMART RIPPLE v{eaState?.ea_version || latestVersion}
-                                </span>
-                                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-300">
-                                    PORT {port}
-                                </span>
-                                {needsUpdate ? (
-                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[10px]">
-                                        <span className="bg-amber-500 text-slate-950 font-bold px-1 rounded text-[9px]">
-                                            UPDATE v{latestVersion}
-                                        </span>
-                                        {downloadUrl && (
-                                            <a
-                                                href={downloadUrl}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="underline font-bold text-amber-300 hover:text-white"
-                                            >
-                                                โหลด
-                                            </a>
-                                        )}
-                                    </span>
-                                ) : (
-                                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-300">
-                                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                                        เวอร์ชันล่าสุด
-                                    </span>
-                                )}
-                                {isMarketOpenNow ? (
-                                    <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
-                                        SYNC {eaState?.sync_interval_sec || 15}s
-                                    </span>
-                                ) : (
-                                    <span
-                                        title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"
-                                        className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-bold"
-                                    >
-                                        ตลาดปิด
-                                    </span>
-                                )}
-                                {eaState?.paused && (
-                                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold">
-                                        PAUSED
-                                    </span>
-                                )}
-                            </div>
-                            <p className="text-[11px] text-slate-400 font-mono">
-                                {eaState?.symbol || 'XAUUSD'} •{' '}
-                                {isOnline ? 'LIVE SYNC' : 'OFFLINE / WAITING PING'} •{' '}
-                                {isSynced ? (
-                                    <span className="text-emerald-400">
-                                        CFG SYNCED #{eaState?.last_ack_seq || 0}
-                                    </span>
-                                ) : (
-                                    <span className="text-amber-300">
-                                        PENDING ACK #{lastCmd?.command_seq}
-                                    </span>
-                                )}
-                            </p>
-                        </div>
-                    </div>
+            {/* Unified Top Cockpit Card (Matched to Vortex Layout) */}
+            <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-r from-[#070d1c] via-[#061224] to-[#070d1c] p-2.5 sm:p-3 shadow-[0_0_24px_rgba(6,182,212,0.12)] space-y-2 transition-all duration-500">
+                {/* 1. CLOCK & TELEMETRY ROW */}
+                <div className="flex items-center gap-2.5 sm:gap-3.5">
+                    <svg viewBox="0 0 60 60" className="w-11 h-11 sm:w-13 sm:h-13 shrink-0">
+                        <circle cx="30" cy="30" r="27" fill="#050811" stroke="#22d3ee" strokeWidth="1.5" opacity="0.85" />
+                        <circle cx="30" cy="30" r="23" fill="none" stroke="#1e293b" strokeWidth="1" />
+                        <text x="30" y="13" textAnchor="middle" fontSize="6.5" fill="#22d3ee" fontFamily="monospace">12</text>
+                        <text x="30" y="52" textAnchor="middle" fontSize="6.5" fill="#22d3ee" fontFamily="monospace">6</text>
+                        <line x1="30" y1="30" x2="30" y2="16" stroke="#22d3ee" strokeWidth="2" strokeLinecap="round" transform={`rotate(${hrAngle} 30 30)`} />
+                        <line x1="30" y1="30" x2="30" y2="11" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" transform={`rotate(${minAngle} 30 30)`} />
+                        <line x1="30" y1="30" x2="30" y2="9" stroke="#f43f5e" strokeWidth="0.9" strokeLinecap="round" transform={`rotate(${secAngle} 30 30)`} />
+                        <circle cx="30" cy="30" r="2.2" fill="#22d3ee" />
+                    </svg>
 
-                    <div className="flex items-center gap-2">
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={fetchControl}
-                            className="h-8 text-xs font-mono border-cyan-500/30 bg-slate-900/70 text-cyan-300"
-                        >
-                            <RefreshCw className="w-3.5 h-3.5 mr-1" />
-                            Refresh
-                        </Button>
-                        {onChangePort && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={onChangePort}
-                                className="h-8 text-xs font-mono border-slate-700 bg-slate-900/70 text-slate-300"
-                            >
-                                Change Port
-                            </Button>
-                        )}
+                    <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-start justify-between gap-2 font-mono">
+                            <div className="min-w-0">
+                                <div className="text-xs sm:text-sm font-bold tracking-wider text-cyan-300 truncate">
+                                    {eaState?.symbol || 'XAUUSD'} | {port} | {eaState?.currency || 'USD'}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-400">
+                                    <span>
+                                        EQUITY{' '}
+                                        <strong className="text-sky-400 tabular-nums">
+                                            {eaState ? equityVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '---'}
+                                        </strong>
+                                    </span>
+                                    {eaState && (
+                                        <span className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-900/80 px-1.5 py-0 text-[9.5px] sm:text-[10px] tabular-nums">
+                                            <span className="text-slate-400">ORDERS</span>
+                                            <strong className="text-sky-400">B:{eaState.open_buy}</strong>
+                                            <span className="text-slate-600">/</span>
+                                            <strong className="text-rose-400">S:{eaState.open_sell}</strong>
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                                <div className="text-[10px] sm:text-xs text-slate-400 tabular-nums">
+                                    BALANCE{' '}
+                                    <strong className="text-slate-100">
+                                        {eaState ? balanceVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '---'}
+                                    </strong>
+                                </div>
+                                <div className={`text-xs sm:text-sm font-bold tabular-nums ${totalP >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {eaState ? `${totalP >= 0 ? '+' : ''}${totalP.toFixed(2)} (${floatingPnlPct >= 0 ? '+' : ''}${floatingPnlPct.toFixed(2)}%)` : '---'}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Balance as Anchor (75% mark) */}
+                        <div className="relative h-2 sm:h-2.5 w-full bg-black/50 rounded-full border border-cyan-500/25 p-0.5 overflow-hidden shadow-inner">
+                            <div className="absolute left-[75%] top-0 bottom-0 w-[1px] bg-white/60 z-20" />
+                            {totalP < 0 ? (
+                                <>
+                                    <div
+                                        className="h-full bg-gradient-to-r from-[#0284c7] to-[#0ea5e9] rounded-l-full transition-all duration-1000"
+                                        style={{ width: `${Math.max(0, 75 + (totalP / safeBalance) * 75)}%` }}
+                                    />
+                                    <div
+                                        className="absolute bottom-0.5 h-1 sm:h-1.5 bg-gradient-to-r from-red-600/60 to-red-400 transition-all duration-1000"
+                                        style={{
+                                            left: `${Math.max(0, 75 + (totalP / safeBalance) * 75)}%`,
+                                            width: `${Math.min(75, Math.abs((totalP / safeBalance) * 75))}%`,
+                                        }}
+                                    />
+                                </>
+                            ) : (
+                                <>
+                                    <div
+                                        className="h-full bg-gradient-to-r from-[#0284c7] to-[#38bdf8] rounded-l-full transition-all duration-1000"
+                                        style={{ width: '75%' }}
+                                    />
+                                    <div
+                                        className="absolute bottom-0.5 h-1 sm:h-1.5 bg-gradient-to-r from-[#4de180] to-green-300 shadow-[0_0_8px_rgba(77,225,128,0.3)] transition-all duration-1000"
+                                        style={{
+                                            left: '75%',
+                                            width: `${Math.min(25, (totalP / safeBalance) * 75)}%`,
+                                        }}
+                                    />
+                                </>
+                            )}
+                        </div>
                     </div>
                 </div>
 
-                {/* Account Metrics Row */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 font-mono">
-                    <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
-                        <div className="text-[10px] text-slate-400">BALANCE ({eaState?.currency || 'USD'})</div>
-                        <div className="text-sm font-bold text-slate-100">
-                            ${(eaState?.balance ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                {/* 2. 1-Day Trading Timeline Bar */}
+                <div className="relative w-full bg-black/40 border-y border-cyan-500/20 py-0.5 sm:py-1 rounded">
+                    <div className="px-2 relative">
+                        <div className="h-1 sm:h-1.5 w-full bg-white/5 rounded-full relative overflow-hidden">
+                            <div
+                                className="absolute top-0 right-0 h-full bg-gradient-to-r from-cyan-300/30 via-cyan-400/60 to-cyan-500/90 transition-all duration-1000 rounded-full"
+                                style={{ width: `${remainingMarketPct}%` }}
+                            />
+                        </div>
+                        <div className="absolute inset-0 px-2 flex justify-between items-center pointer-events-none">
+                            {Array.from({ length: 24 }).map((_, i) => (
+                                <div key={`rh_${i}`} className={`h-1.5 sm:h-2 w-[1px] ${i % 6 === 0 ? 'bg-white/40' : 'bg-white/10'}`} />
+                            ))}
                         </div>
                     </div>
-                    <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
-                        <div className="text-[10px] text-slate-400">EQUITY</div>
-                        <div className="text-sm font-bold text-cyan-300">
-                            ${(eaState?.equity ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                        </div>
+                </div>
+
+                {/* 3. INTEGRATED SUB-BAR */}
+                <div className="pt-1.5 border-t border-cyan-500/20 space-y-1.5 font-mono text-[11px] sm:text-xs">
+                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        {needsUpdate ? (
+                            <div className="flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded text-amber-200">
+                                <Badge className="bg-amber-500 text-slate-950 font-bold text-[9px] px-1 py-0 h-3.5">
+                                    UPDATE v{latestVersion}
+                                </Badge>
+                                <span className="text-[10px] sm:text-[11px] truncate">
+                                    Smart Ripple v{eaState?.ea_version || '1.07'}
+                                </span>
+                                {downloadUrl && (
+                                    <a
+                                        href={downloadUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="ml-1 text-[10px] text-amber-300 hover:text-white underline font-bold"
+                                    >
+                                        โหลด
+                                    </a>
+                                )}
+                            </div>
+                        ) : (
+                            <div className="flex items-center gap-1.5 text-emerald-300">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                <span className="font-bold">Smart Ripple v{eaState?.ea_version || latestVersion}</span>
+                                <span className="text-[10px] text-slate-400">(เวอร์ชันล่าสุด)</span>
+                            </div>
+                        )}
+                        {isMarketOpenNow ? (
+                            <span className="text-[10px] text-slate-500">
+                                SYNC {eaState?.sync_interval_sec || 15}s
+                            </span>
+                        ) : (
+                            <span
+                                title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"
+                                className="rounded bg-amber-500/15 border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300"
+                            >
+                                ตลาดปิด
+                            </span>
+                        )}
                     </div>
-                    <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
-                        <div className="text-[10px] text-slate-400">FLOATING P/L</div>
-                        <div
-                            className={`text-sm font-bold ${
-                                totalP >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                        >
-                            {totalP >= 0 ? '+' : '-'}${Math.abs(totalP).toFixed(2)}
+
+                    <div className="grid grid-cols-3 gap-1.5 w-full">
+                        <div className="rounded-lg px-2 py-1 bg-black/45 border border-slate-800 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] min-w-0">
+                            <span className="text-slate-400 shrink-0">LINK:</span>
+                            {isOnline ? (
+                                <span className="text-emerald-400 flex items-center gap-1 font-bold truncate">
+                                    <Wifi className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="truncate">เชื่อมต่อปกติ</span>
+                                </span>
+                            ) : (
+                                <span className="text-rose-400 flex items-center gap-1 font-bold truncate">
+                                    <WifiOff className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="truncate">ขาดการเชื่อมต่อ</span>
+                                </span>
+                            )}
                         </div>
-                    </div>
-                    <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
-                        <div className="text-[10px] text-slate-400">OPEN ORDERS</div>
-                        <div className="text-sm font-bold text-slate-100">
-                            <span className="text-sky-400">B:{eaState?.open_buy ?? 0}</span>{' '}
-                            <span className="text-slate-600">/</span>{' '}
-                            <span className="text-rose-400">S:{eaState?.open_sell ?? 0}</span>
+
+                        <div className="rounded-lg px-2 py-1 bg-black/45 border border-slate-800 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] min-w-0">
+                            <span className="text-slate-400 shrink-0">CFG:</span>
+                            {!isSynced ? (
+                                <span className="text-amber-400 font-bold flex items-center gap-1 truncate">
+                                    <RefreshCw className="w-2.5 h-2.5 animate-spin shrink-0" />
+                                    <span className="truncate">กำลังส่งค่า</span>
+                                </span>
+                            ) : Number(eaState?.last_ack_seq || 0) > 0 ? (
+                                <span className="text-cyan-400 font-bold truncate">ใช้ค่าจากเว็บ</span>
+                            ) : (
+                                <span className="text-slate-300 font-bold truncate">ใช้ค่าใน MT5</span>
+                            )}
+                        </div>
+
+                        <div className="rounded-lg px-2 py-1 bg-black/45 border border-slate-800 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] min-w-0">
+                            <span className="text-slate-400 shrink-0">MODE:</span>
+                            <span className={`font-bold truncate ${eaState?.paused ? 'text-amber-400' : 'text-emerald-400'}`}>
+                                {eaState?.paused ? 'หยุดชั่วคราว' : 'ทำงานปกติ'}
+                            </span>
                         </div>
                     </div>
                 </div>
