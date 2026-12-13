@@ -1,0 +1,164 @@
+import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+
+export const dynamic = 'force-dynamic';
+
+function getSupabaseAdmin() {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://mfrspvzxmpksqnzcrysz.supabase.co';
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+    return createClient(url, key);
+}
+
+export async function GET(req: Request) {
+    try {
+        const { searchParams } = new URL(req.url);
+        const port = String(searchParams.get('port') || '').trim();
+        if (!port) {
+            return NextResponse.json({ success: false, error: 'Missing port parameter' }, { status: 400 });
+        }
+
+        const supabase = getSupabaseAdmin();
+        const nowIso = new Date().toISOString();
+
+        const [{ data: stateRow }, { data: cmdRow }, { data: productRow }, { data: mainPortRow }] = await Promise.all([
+            supabase.from('farm_port_status').select('system_code, last_ping').eq('port_number', `rp_state_${port}`).maybeSingle(),
+            supabase.from('farm_port_status').select('system_code').eq('port_number', `rp_cmd_${port}`).maybeSingle(),
+            supabase.from('products').select('version, file_url').eq('product_key', 'SMART-RIPPLE-01').maybeSingle(),
+            supabase.from('farm_port_status').select('account_type').eq('port_number', port).maybeSingle(),
+        ]);
+
+        if (stateRow) {
+            supabase
+                .from('farm_port_status')
+                .update({ last_viewed_at: nowIso })
+                .eq('port_number', `rp_state_${port}`)
+                .then(() => {}, () => {});
+        }
+
+        let state: any = null;
+        let command: any = null;
+
+        if (stateRow?.system_code) {
+            try { state = JSON.parse(stateRow.system_code); } catch { state = null; }
+        }
+        if (state && mainPortRow?.account_type && (mainPortRow.account_type === 'USC' || mainPortRow.account_type === 'USD')) {
+            if (!state.currency || mainPortRow.account_type === 'USC') {
+                state.currency = mainPortRow.account_type;
+            }
+        }
+        if (cmdRow?.system_code) {
+            try { command = JSON.parse(cmdRow.system_code); } catch { command = null; }
+        }
+
+        const expectedIntervalSec = Number(state?.sync_interval_sec || 20);
+        const onlineThresholdMs = Math.max(45000, (expectedIntervalSec + 60) * 1000);
+        const isOnline = state?.last_ping
+            ? (Date.now() - new Date(state.last_ping).getTime()) < onlineThresholdMs
+            : false;
+
+        return NextResponse.json({
+            success: true,
+            port_number: port,
+            is_online: isOnline,
+            latest_version: productRow?.version || '1.07',
+            download_url: productRow?.file_url || null,
+            state,
+            command,
+        });
+    } catch (err: any) {
+        console.error('[RippleEA Control GET] Error:', err);
+        return NextResponse.json({ success: false, error: err?.message || 'Internal Error' }, { status: 500 });
+    }
+}
+
+export async function POST(req: Request) {
+    try {
+        const body = await req.json();
+        const port = String(body.port_number || '').trim();
+        if (!port) {
+            return NextResponse.json({ success: false, error: 'Missing port_number' }, { status: 400 });
+        }
+
+        const supabase = getSupabaseAdmin();
+        const nowIso = new Date().toISOString();
+
+        const { data: existingRow } = await supabase
+            .from('farm_port_status')
+            .select('system_code')
+            .eq('port_number', `rp_cmd_${port}`)
+            .maybeSingle();
+
+        let prevCmd: any = {
+            command_seq: 0,
+            paused: false,
+            lot_size: 0.01,
+            total_distance_pts: 350.0,
+            spacing_mode: 0,
+            profit_start: 20.0,
+            profit_lock_start: 10.0,
+            profit_trail_step: 2.0,
+            close_by_side: true,
+            close_by_basket: true,
+            close_by_leg_sets: true,
+            rescue_sl_usd: 15.0,
+            rescue_timeout_min: 180,
+            trim_gate_mode: 0,
+            early_start_usd: 2000.0,
+            early_stop_usd: 1400.0,
+            emerg_start_usd: 4000.0,
+            emerg_stop_usd: 3200.0,
+            action: '',
+        };
+
+        if (existingRow?.system_code) {
+            try { prevCmd = { ...prevCmd, ...JSON.parse(existingRow.system_code) }; } catch {}
+        }
+
+        const nextSeq = Number(prevCmd.command_seq || 0) + 1;
+        const action = String(body.action || '');
+        const nextPaused =
+            action === 'PAUSE' ? true :
+            action === 'RESUME' ? false :
+            (body.paused !== undefined ? Boolean(body.paused) : Boolean(prevCmd.paused));
+
+        const nextCmd = {
+            ...prevCmd,
+            command_seq: nextSeq,
+            paused: nextPaused,
+            lot_size: body.lot_size !== undefined ? Number(body.lot_size) : prevCmd.lot_size,
+            total_distance_pts: body.total_distance_pts !== undefined ? Number(body.total_distance_pts) : prevCmd.total_distance_pts,
+            spacing_mode: body.spacing_mode !== undefined ? Number(body.spacing_mode) : prevCmd.spacing_mode,
+            profit_start: body.profit_start !== undefined ? Number(body.profit_start) : prevCmd.profit_start,
+            profit_lock_start: body.profit_lock_start !== undefined ? Number(body.profit_lock_start) : prevCmd.profit_lock_start,
+            profit_trail_step: body.profit_trail_step !== undefined ? Number(body.profit_trail_step) : prevCmd.profit_trail_step,
+            close_by_side: body.close_by_side !== undefined ? Boolean(body.close_by_side) : prevCmd.close_by_side,
+            close_by_basket: body.close_by_basket !== undefined ? Boolean(body.close_by_basket) : prevCmd.close_by_basket,
+            close_by_leg_sets: body.close_by_leg_sets !== undefined ? Boolean(body.close_by_leg_sets) : prevCmd.close_by_leg_sets,
+            rescue_sl_usd: body.rescue_sl_usd !== undefined ? Number(body.rescue_sl_usd) : prevCmd.rescue_sl_usd,
+            rescue_timeout_min: body.rescue_timeout_min !== undefined ? Number(body.rescue_timeout_min) : prevCmd.rescue_timeout_min,
+            trim_gate_mode: body.trim_gate_mode !== undefined ? Number(body.trim_gate_mode) : prevCmd.trim_gate_mode,
+            early_start_usd: body.early_start_usd !== undefined ? Number(body.early_start_usd) : prevCmd.early_start_usd,
+            early_stop_usd: body.early_stop_usd !== undefined ? Number(body.early_stop_usd) : prevCmd.early_stop_usd,
+            emerg_start_usd: body.emerg_start_usd !== undefined ? Number(body.emerg_start_usd) : prevCmd.emerg_start_usd,
+            emerg_stop_usd: body.emerg_stop_usd !== undefined ? Number(body.emerg_stop_usd) : prevCmd.emerg_stop_usd,
+            action,
+            updated_at: nowIso,
+        };
+
+        await supabase
+            .from('farm_port_status')
+            .upsert({
+                port_number: `rp_cmd_${port}`,
+                system_code: JSON.stringify(nextCmd),
+                updated_at: nowIso,
+            }, { onConflict: 'port_number' });
+
+        return NextResponse.json({
+            success: true,
+            command: nextCmd,
+        });
+    } catch (err: any) {
+        console.error('[RippleEA Control POST] Error:', err);
+        return NextResponse.json({ success: false, error: err?.message || 'Internal Error' }, { status: 500 });
+    }
+}

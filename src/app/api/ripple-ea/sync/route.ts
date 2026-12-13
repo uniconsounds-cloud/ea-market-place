@@ -1,0 +1,120 @@
+import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+
+export const dynamic = 'force-dynamic';
+
+function getSupabaseAdmin() {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://mfrspvzxmpksqnzcrysz.supabase.co';
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+    return createClient(url, key);
+}
+
+export async function POST(req: Request) {
+    try {
+        const body = await req.json();
+        const port = String(body.port_number || '').trim();
+        if (!port) {
+            return NextResponse.json({ success: false, error: 'Missing port_number' }, { status: 400 });
+        }
+
+        const supabase = getSupabaseAdmin();
+        const nowIso = new Date().toISOString();
+
+        const [{ data: existingStateRow }, { data: cmdRow }] = await Promise.all([
+            supabase
+                .from('farm_port_status')
+                .select('last_viewed_at')
+                .eq('port_number', `rp_state_${port}`)
+                .maybeSingle(),
+            supabase
+                .from('farm_port_status')
+                .select('system_code')
+                .eq('port_number', `rp_cmd_${port}`)
+                .maybeSingle(),
+        ]);
+
+        const lastViewedMs = existingStateRow?.last_viewed_at
+            ? new Date(existingStateRow.last_viewed_at).getTime()
+            : 0;
+        const hasActiveViewer = lastViewedMs > 0 && (Date.now() - lastViewedMs) < 60000;
+        const adaptiveInterval = hasActiveViewer ? 15 : 60;
+
+        const statePayload = {
+            ea_type: 'ripple',
+            port_number: port,
+            ea_name: body.ea_name || 'Smart Ripple',
+            ea_version: body.ea_version || '1.07',
+            symbol: body.symbol || 'XAUUSD',
+            currency: body.currency || 'USD',
+            balance: Number(body.balance || 0),
+            equity: Number(body.equity || 0),
+            margin_level: Number(body.margin_level || 0),
+            bid: Number(body.bid || 0),
+            ask: Number(body.ask || 0),
+            open_buy: Number(body.open_buy || 0),
+            open_sell: Number(body.open_sell || 0),
+            open_pos: Number(body.open_pos || 0),
+            buy_profit: Number(body.buy_profit || 0),
+            sell_profit: Number(body.sell_profit || 0),
+            total_profit: Number(body.total_profit || 0),
+            current_leg: Number(body.current_leg || 0),
+            max_legs: Number(body.max_legs || 16),
+            active_side: body.active_side || 'NONE',
+            active_leg_orders: Number(body.active_leg_orders || 0),
+            buy_anchor: Number(body.buy_anchor || 0),
+            sell_anchor: Number(body.sell_anchor || 0),
+            profit_bank: Number(body.profit_bank || 0),
+            rescue_sl_streak: Number(body.rescue_sl_streak || 0),
+            rescue_drain_usd: Number(body.rescue_drain_usd || 0),
+            early_active: Boolean(body.early_active),
+            early_signals: Number(body.early_signals || 0),
+            early_s1: Boolean(body.early_s1),
+            early_s2: Boolean(body.early_s2),
+            early_s3: Boolean(body.early_s3),
+            early_s4: Boolean(body.early_s4),
+            emerg_active: Boolean(body.emerg_active),
+            paused: Boolean(body.paused),
+            last_ack_seq: Number(body.last_ack_seq || 0),
+            sync_interval_sec: Number(body.sync_interval_sec || adaptiveInterval),
+            legs: Array.isArray(body.legs) ? body.legs : [],
+            active_config: body.active_config || {},
+            last_ping: nowIso,
+        };
+
+        await supabase
+            .from('farm_port_status')
+            .upsert({
+                port_number: `rp_state_${port}`,
+                balance: statePayload.balance,
+                equity: statePayload.equity,
+                floating_pnl: statePayload.total_profit,
+                buy_count: statePayload.open_buy,
+                sell_count: statePayload.open_sell,
+                system_code: JSON.stringify(statePayload),
+                ea_version: statePayload.ea_version,
+                is_online: true,
+                last_ping: nowIso,
+                updated_at: nowIso,
+            }, { onConflict: 'port_number' });
+
+        let webConfig: any = null;
+        if (cmdRow?.system_code) {
+            try {
+                webConfig = JSON.parse(cmdRow.system_code);
+            } catch {
+                webConfig = null;
+            }
+        }
+
+        return NextResponse.json({
+            success: true,
+            sync_interval: adaptiveInterval,
+            viewer_active: hasActiveViewer,
+            timestamp: nowIso,
+            web_config: webConfig,
+        });
+    } catch (err: any) {
+        console.error('[RippleEA Sync] Error:', err);
+        return NextResponse.json({ success: false, error: err?.message || 'Internal Error' }, { status: 500 });
+    }
+}

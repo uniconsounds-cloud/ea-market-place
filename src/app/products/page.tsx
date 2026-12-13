@@ -45,7 +45,7 @@ export default async function ProductsPage() {
                             href="/smart-ea"
                             className="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-sm transition-colors shrink-0"
                         >
-                            เปิดหน้าควบคุม Smart Vortex Cockpit →
+                            เปิดหน้าควบคุม Smart EA Cockpit →
                         </a>
                     </div>
 

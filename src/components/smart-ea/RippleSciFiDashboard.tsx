@@ -1,0 +1,1005 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { toast } from 'sonner';
+import {
+    Activity,
+    AlertTriangle,
+    CheckCircle2,
+    Loader2,
+    Pause,
+    Play,
+    RefreshCw,
+    Settings2,
+    ShieldAlert,
+    Zap,
+} from 'lucide-react';
+
+export interface RippleLegItem {
+    leg: number;
+    side: 'BUY' | 'SELL' | 'NONE';
+    orders: number;
+    profit: number;
+}
+
+export interface RippleActiveConfig {
+    paused?: boolean;
+    lot_size?: number;
+    total_distance_pts?: number;
+    spacing_mode?: number;
+    profit_start?: number;
+    profit_lock_start?: number;
+    profit_trail_step?: number;
+    close_by_side?: boolean;
+    close_by_basket?: boolean;
+    close_by_leg_sets?: boolean;
+    rescue_sl_usd?: number;
+    rescue_timeout_min?: number;
+    trim_gate_mode?: number;
+    early_start_usd?: number;
+    early_stop_usd?: number;
+    emerg_start_usd?: number;
+    emerg_stop_usd?: number;
+}
+
+export interface RippleEAState {
+    ea_type?: string;
+    port_number: string;
+    ea_name?: string;
+    ea_version?: string;
+    symbol?: string;
+    currency?: string;
+    balance: number;
+    equity: number;
+    margin_level?: number;
+    bid?: number;
+    ask?: number;
+    open_buy: number;
+    open_sell: number;
+    open_pos: number;
+    buy_profit: number;
+    sell_profit: number;
+    total_profit: number;
+    current_leg: number;
+    max_legs: number;
+    active_side: string;
+    active_leg_orders: number;
+    buy_anchor: number;
+    sell_anchor: number;
+    profit_bank: number;
+    rescue_sl_streak: number;
+    rescue_drain_usd: number;
+    early_active: boolean;
+    early_signals: number;
+    early_s1?: boolean;
+    early_s2?: boolean;
+    early_s3?: boolean;
+    early_s4?: boolean;
+    emerg_active: boolean;
+    paused: boolean;
+    last_ack_seq: number;
+    sync_interval_sec?: number;
+    legs?: RippleLegItem[];
+    active_config?: RippleActiveConfig;
+    last_ping?: string;
+}
+
+interface RippleSciFiDashboardProps {
+    port: string;
+    onChangePort?: () => void;
+    onDetectedState?: (state: RippleEAState | null) => void;
+}
+
+const SPACING_MODES = [
+    { value: 0, label: '0: Geometric (Halving)' },
+    { value: 1, label: '1: Exponential (e^-kx)' },
+    { value: 2, label: '2: Linear Decay' },
+    { value: 3, label: '3: Harmonic (1/n)' },
+    { value: 4, label: '4: Fibonacci Reverse' },
+];
+
+export default function RippleSciFiDashboard({
+    port,
+    onChangePort,
+    onDetectedState,
+}: RippleSciFiDashboardProps) {
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const ripplesRef = useRef<Array<{ r: number; alpha: number; color: string }>>([]);
+    const prevOrdersRef = useRef<number>(-1);
+
+    const [isOnline, setIsOnline] = useState(false);
+    const [eaState, setEaState] = useState<RippleEAState | null>(null);
+    const [lastCmd, setLastCmd] = useState<any>(null);
+    const [showSettings, setShowSettings] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [formInit, setFormInit] = useState(false);
+
+    // Editable remote settings
+    const [lotSize, setLotSize] = useState('0.01');
+    const [totalDist, setTotalDist] = useState('350');
+    const [spacingMode, setSpacingMode] = useState('0');
+    const [profitStart, setProfitStart] = useState('20');
+    const [profitLock, setProfitLock] = useState('10');
+    const [profitTrail, setProfitTrail] = useState('2');
+    const [closeBySide, setCloseBySide] = useState(true);
+    const [closeByBasket, setCloseByBasket] = useState(true);
+    const [closeByLegSets, setCloseByLegSets] = useState(true);
+    const [rescueSL, setRescueSL] = useState('15');
+    const [rescueTimeout, setRescueTimeout] = useState('180');
+    const [trimGateMode, setTrimGateMode] = useState('0');
+    const [earlyStartUSD, setEarlyStartUSD] = useState('2000');
+    const [earlyStopUSD, setEarlyStopUSD] = useState('1400');
+    const [emergStartUSD, setEmergStartUSD] = useState('4000');
+    const [emergStopUSD, setEmergStopUSD] = useState('3200');
+
+    const fetchControl = useCallback(async () => {
+        if (!port) return;
+        try {
+            const res = await fetch(`/api/ripple-ea/control?port=${encodeURIComponent(port)}`, {
+                cache: 'no-store',
+            });
+            const data = await res.json();
+            if (!data.success) return;
+
+            setIsOnline(Boolean(data.is_online));
+            const st: RippleEAState | null = data.state || null;
+            setEaState(st);
+            setLastCmd(data.command || null);
+            onDetectedState?.(st);
+
+            if (st) {
+                if (prevOrdersRef.current !== -1 && prevOrdersRef.current !== st.open_pos) {
+                    ripplesRef.current.push({
+                        r: 42,
+                        alpha: 0.9,
+                        color: st.active_side === 'SELL' ? '#ff3b6b' : '#00f0ff',
+                    });
+                }
+                prevOrdersRef.current = st.open_pos;
+            }
+
+            const hasPending =
+                Boolean(data.command?.command_seq) &&
+                Number(data.command.command_seq) > Number(st?.last_ack_seq || 0);
+
+            if (!formInit || (!showSettings && !hasPending)) {
+                const src: RippleActiveConfig | undefined =
+                    (hasPending ? data.command : st?.active_config) || data.command;
+                if (src) {
+                    if (src.lot_size !== undefined) setLotSize(String(src.lot_size));
+                    if (src.total_distance_pts !== undefined) setTotalDist(String(src.total_distance_pts));
+                    if (src.spacing_mode !== undefined) setSpacingMode(String(src.spacing_mode));
+                    if (src.profit_start !== undefined) setProfitStart(String(src.profit_start));
+                    if (src.profit_lock_start !== undefined) setProfitLock(String(src.profit_lock_start));
+                    if (src.profit_trail_step !== undefined) setProfitTrail(String(src.profit_trail_step));
+                    if (src.close_by_side !== undefined) setCloseBySide(Boolean(src.close_by_side));
+                    if (src.close_by_basket !== undefined) setCloseByBasket(Boolean(src.close_by_basket));
+                    if (src.close_by_leg_sets !== undefined) setCloseByLegSets(Boolean(src.close_by_leg_sets));
+                    if (src.rescue_sl_usd !== undefined) setRescueSL(String(src.rescue_sl_usd));
+                    if (src.rescue_timeout_min !== undefined) setRescueTimeout(String(src.rescue_timeout_min));
+                    if (src.trim_gate_mode !== undefined) setTrimGateMode(String(src.trim_gate_mode));
+                    if (src.early_start_usd !== undefined) setEarlyStartUSD(String(src.early_start_usd));
+                    if (src.early_stop_usd !== undefined) setEarlyStopUSD(String(src.early_stop_usd));
+                    if (src.emerg_start_usd !== undefined) setEmergStartUSD(String(src.emerg_start_usd));
+                    if (src.emerg_stop_usd !== undefined) setEmergStopUSD(String(src.emerg_stop_usd));
+                    setFormInit(true);
+                }
+            }
+        } catch {
+            // silent retry on next interval
+        }
+    }, [port, formInit, showSettings, onDetectedState]);
+
+    useEffect(() => {
+        fetchControl();
+        const timer = setInterval(fetchControl, 5000);
+        return () => clearInterval(timer);
+    }, [fetchControl]);
+
+    // Sci-Fi 16-Leg x 7-Segment Concentric Canvas Animation
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        let animId = 0;
+        let tick = 0;
+
+        const render = () => {
+            tick++;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+
+            // Radar sweep
+            const sweepAngle = (tick * 0.022) % (Math.PI * 2);
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(sweepAngle);
+            const grad = ctx.createRadialGradient(0, 0, 38, 0, 0, 168);
+            grad.addColorStop(0, 'rgba(0, 240, 255, 0)');
+            grad.addColorStop(1, 'rgba(0, 240, 255, 0.09)');
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.arc(0, 0, 168, -0.35, 0.35);
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.restore();
+
+            const maxLegs = Math.min(16, eaState?.max_legs || 16);
+            const legs = eaState?.legs || [];
+            const activeLeg = eaState?.current_leg || 0;
+            const totalSegs = 7;
+            const segSpan = (Math.PI * 2) / totalSegs;
+            const gap = 0.09;
+
+            for (let i = 0; i < maxLegs; i++) {
+                const item = legs[i] || { leg: i + 1, side: 'NONE', orders: 0, profit: 0 };
+                const radius = 48 + i * 7.0;
+                const isActive = i + 1 === activeLeg;
+                const dir =
+                    item.side === 'BUY'
+                        ? 1
+                        : item.side === 'SELL'
+                        ? -1
+                        : i % 2 === 0
+                        ? 1
+                        : -1;
+                const speed = eaState?.paused ? 0.001 : isActive ? 0.008 : 0.004;
+                const rotOffset = -Math.PI / 2 + i * 0.14 + tick * speed * dir;
+
+                for (let o = 0; o < totalSegs; o++) {
+                    const startA = rotOffset + o * segSpan + gap / 2;
+                    const endA = rotOffset + (o + 1) * segSpan - gap / 2;
+                    const isFilled = o < (item.orders || 0);
+
+                    let stroke = 'rgba(100, 116, 139, 0.14)';
+                    if (item.side === 'BUY') {
+                        stroke = isFilled
+                            ? isActive
+                                ? '#00f0ff'
+                                : 'rgba(0, 240, 255, 0.78)'
+                            : 'rgba(0, 240, 255, 0.14)';
+                    } else if (item.side === 'SELL') {
+                        stroke = isFilled
+                            ? isActive
+                                ? '#ff3b6b'
+                                : 'rgba(255, 59, 107, 0.78)'
+                            : 'rgba(255, 59, 107, 0.14)';
+                    }
+
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, radius, startA, endA);
+                    ctx.strokeStyle = stroke;
+                    ctx.lineCap = 'round';
+                    ctx.lineWidth = isFilled ? (isActive ? 3.2 : 2.3) : 1.3;
+                    if (isFilled && isActive) {
+                        ctx.shadowColor = item.side === 'BUY' ? '#00f0ff' : '#ff3b6b';
+                        ctx.shadowBlur = 9;
+                    }
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+
+            // Rescue Leg 17 outer amber ring
+            const rescueItem = legs[maxLegs];
+            const rescueActive = activeLeg > maxLegs || (rescueItem && rescueItem.orders > 0);
+            if (rescueActive) {
+                const r17 = 163;
+                const rOrd = rescueItem?.orders || 0;
+                const rescueRot = -Math.PI / 2 - tick * 0.01;
+                for (let o = 0; o < totalSegs; o++) {
+                    const startA = rescueRot + o * segSpan + gap / 2;
+                    const endA = rescueRot + (o + 1) * segSpan - gap / 2;
+                    const isFilled = o < rOrd;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, r17, startA, endA);
+                    ctx.strokeStyle = isFilled ? '#ffb800' : 'rgba(255, 184, 0, 0.18)';
+                    ctx.lineCap = 'round';
+                    ctx.lineWidth = isFilled ? 3.4 : 1.6;
+                    if (isFilled) {
+                        ctx.shadowColor = '#ffb800';
+                        ctx.shadowBlur = 10;
+                    }
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+
+            // Expanding water-wave ripples
+            const ripples = ripplesRef.current;
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                const rp = ripples[i];
+                rp.r += 1.4;
+                rp.alpha -= 0.014;
+                if (rp.alpha <= 0 || rp.r > 172) {
+                    ripples.splice(i, 1);
+                    continue;
+                }
+                ctx.beginPath();
+                ctx.arc(cx, cy, rp.r, 0, Math.PI * 2);
+                ctx.strokeStyle = rp.color;
+                ctx.globalAlpha = rp.alpha;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+            }
+
+            // Inner Core Ring
+            ctx.beginPath();
+            ctx.arc(cx, cy, 40, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(7, 14, 30, 0.92)';
+            ctx.fill();
+            ctx.strokeStyle =
+                (eaState?.total_profit || 0) >= 0
+                    ? 'rgba(0, 255, 157, 0.5)'
+                    : 'rgba(255, 59, 107, 0.5)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            animId = requestAnimationFrame(render);
+        };
+
+        animId = requestAnimationFrame(render);
+        return () => cancelAnimationFrame(animId);
+    }, [eaState]);
+
+    const sendCommand = async (payload: Record<string, any>, successMsg: string) => {
+        setSaving(true);
+        try {
+            const res = await fetch('/api/ripple-ea/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ port_number: port, ...payload }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                setLastCmd(data.command);
+                toast.success(successMsg);
+                fetchControl();
+            } else {
+                toast.error(data.error || 'ส่งคำสั่งไม่สำเร็จ');
+            }
+        } catch {
+            toast.error('เกิดข้อผิดพลาดในการเชื่อมต่อ');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveSettings = () => {
+        sendCommand(
+            {
+                lot_size: Number(lotSize),
+                total_distance_pts: Number(totalDist),
+                spacing_mode: Number(spacingMode),
+                profit_start: Number(profitStart),
+                profit_lock_start: Number(profitLock),
+                profit_trail_step: Number(profitTrail),
+                close_by_side: closeBySide,
+                close_by_basket: closeByBasket,
+                close_by_leg_sets: closeByLegSets,
+                rescue_sl_usd: Number(rescueSL),
+                rescue_timeout_min: Number(rescueTimeout),
+                trim_gate_mode: Number(trimGateMode),
+                early_start_usd: Number(earlyStartUSD),
+                early_stop_usd: Number(earlyStopUSD),
+                emerg_start_usd: Number(emergStartUSD),
+                emerg_stop_usd: Number(emergStopUSD),
+                action: '',
+            },
+            'บันทึกค่า Ripple EA ส่งไปยัง MT5 แล้ว (รอ EA ยืนยันรอบถัดไป)'
+        );
+        setShowSettings(false);
+    };
+
+    const totalP = eaState?.total_profit ?? 0;
+    const buyP = eaState?.buy_profit ?? 0;
+    const sellP = eaState?.sell_profit ?? 0;
+    const curLoss = totalP < 0 ? -totalP : 0;
+    const earlyTarget = Number(earlyStartUSD) || 2000;
+    const emergTarget = Number(emergStartUSD) || 4000;
+    const isSynced =
+        !lastCmd?.command_seq ||
+        Number(eaState?.last_ack_seq || 0) >= Number(lastCmd.command_seq);
+    const legsArr = eaState?.legs || [];
+    const maxLegs = eaState?.max_legs || 16;
+
+    return (
+        <div className="space-y-3 text-slate-100">
+            {/* Top Cockpit Bar */}
+            <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-r from-[#070d1c] via-[#061428] to-[#070d1c] p-3 shadow-[0_0_25px_rgba(6,182,212,0.12)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                        <span
+                            className={`w-2.5 h-2.5 rounded-full ${
+                                isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'
+                            }`}
+                        />
+                        <div>
+                            <div className="flex items-center gap-2 font-mono">
+                                <span className="text-sm font-extrabold text-cyan-300 tracking-wide">
+                                    SMART RIPPLE v{eaState?.ea_version || '1.07'}
+                                </span>
+                                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800/80 border border-slate-700 text-slate-300">
+                                    PORT {port}
+                                </span>
+                                {eaState?.paused && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold">
+                                        PAUSED
+                                    </span>
+                                )}
+                            </div>
+                            <p className="text-[11px] text-slate-400 font-mono">
+                                {eaState?.symbol || 'XAUUSD'} •{' '}
+                                {isOnline ? 'LIVE SYNC' : 'OFFLINE / WAITING PING'} •{' '}
+                                {isSynced ? (
+                                    <span className="text-emerald-400">
+                                        CFG SYNCED #{eaState?.last_ack_seq || 0}
+                                    </span>
+                                ) : (
+                                    <span className="text-amber-300">
+                                        PENDING ACK #{lastCmd?.command_seq}
+                                    </span>
+                                )}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={fetchControl}
+                            className="h-8 text-xs font-mono border-cyan-500/30 bg-slate-900/70 text-cyan-300"
+                        >
+                            <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                            Refresh
+                        </Button>
+                        {onChangePort && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={onChangePort}
+                                className="h-8 text-xs font-mono border-slate-700 bg-slate-900/70 text-slate-300"
+                            >
+                                Change Port
+                            </Button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Account Metrics Row */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 font-mono">
+                    <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
+                        <div className="text-[10px] text-slate-400">BALANCE ({eaState?.currency || 'USD'})</div>
+                        <div className="text-sm font-bold text-slate-100">
+                            ${(eaState?.balance ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
+                        <div className="text-[10px] text-slate-400">EQUITY</div>
+                        <div className="text-sm font-bold text-cyan-300">
+                            ${(eaState?.equity ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
+                        <div className="text-[10px] text-slate-400">FLOATING P/L</div>
+                        <div
+                            className={`text-sm font-bold ${
+                                totalP >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                        >
+                            {totalP >= 0 ? '+' : '-'}${Math.abs(totalP).toFixed(2)}
+                        </div>
+                    </div>
+                    <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
+                        <div className="text-[10px] text-slate-400">OPEN ORDERS</div>
+                        <div className="text-sm font-bold text-slate-100">
+                            <span className="text-sky-400">B:{eaState?.open_buy ?? 0}</span>{' '}
+                            <span className="text-slate-600">/</span>{' '}
+                            <span className="text-rose-400">S:{eaState?.open_sell ?? 0}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Main Grid: Sci-Fi Concentric Ring + Telemetry Cards */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                {/* Left: 16-Leg Concentric Ripple Core */}
+                <Card className="lg:col-span-5 border-cyan-500/25 bg-[#070d1c]/95 text-slate-100">
+                    <CardContent className="p-4 flex flex-col items-center">
+                        <div className="relative flex items-center justify-center">
+                            <canvas
+                                ref={canvasRef}
+                                width={360}
+                                height={360}
+                                className="max-w-full h-auto"
+                            />
+                            {/* Core Overlay */}
+                            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
+                                <span
+                                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border mb-1 ${
+                                        (eaState?.current_leg || 0) > maxLegs
+                                            ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                                            : eaState?.active_side === 'BUY'
+                                            ? 'bg-sky-500/20 text-sky-300 border-sky-400/40'
+                                            : eaState?.active_side === 'SELL'
+                                            ? 'bg-rose-500/20 text-rose-300 border-rose-400/40'
+                                            : 'bg-slate-800/80 text-slate-300 border-slate-600'
+                                    }`}
+                                >
+                                    {(eaState?.current_leg || 0) > maxLegs
+                                        ? `RESCUE LEG ${eaState?.current_leg}`
+                                        : `LEG ${eaState?.current_leg || 0}/${maxLegs} • ${
+                                              eaState?.active_side || 'WAIT'
+                                          }`}
+                                </span>
+                                <div
+                                    className={`text-xl font-mono font-extrabold ${
+                                        totalP >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                                    }`}
+                                >
+                                    {totalP >= 0 ? '+' : '-'}${Math.abs(totalP).toFixed(2)}
+                                </div>
+                                <span className="text-[10px] font-mono text-slate-400 mt-0.5">
+                                    Ord {eaState?.active_leg_orders ?? 0}/7
+                                </span>
+                            </div>
+                        </div>
+
+                        {/* Anchors */}
+                        <div className="w-full grid grid-cols-2 gap-2 mt-2 font-mono text-xs">
+                            <div className="rounded-lg bg-sky-950/30 border border-sky-500/25 px-3 py-1.5 flex justify-between">
+                                <span className="text-sky-400">BUY ANCHOR</span>
+                                <span className="font-bold text-slate-100">
+                                    {(eaState?.buy_anchor ?? 0).toFixed(2)}
+                                </span>
+                            </div>
+                            <div className="rounded-lg bg-rose-950/30 border border-rose-500/25 px-3 py-1.5 flex justify-between">
+                                <span className="text-rose-400">SELL ANCHOR</span>
+                                <span className="font-bold text-slate-100">
+                                    {(eaState?.sell_anchor ?? 0).toFixed(2)}
+                                </span>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* Right: Profit Groups, Protection HUD, 16-Leg Equalizer */}
+                <div className="lg:col-span-7 space-y-3">
+                    {/* Profit Groups */}
+                    <div className="grid grid-cols-3 gap-2 font-mono">
+                        <div className="rounded-xl border border-sky-500/25 bg-[#081226] p-3">
+                            <div className="text-[10px] text-sky-400">BUY TOTAL ({eaState?.open_buy ?? 0})</div>
+                            <div
+                                className={`text-base font-extrabold mt-0.5 ${
+                                    buyP >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                }`}
+                            >
+                                {buyP >= 0 ? '+' : '-'}${Math.abs(buyP).toFixed(2)}
+                            </div>
+                        </div>
+                        <div className="rounded-xl border border-rose-500/25 bg-[#081226] p-3">
+                            <div className="text-[10px] text-rose-400">SELL TOTAL ({eaState?.open_sell ?? 0})</div>
+                            <div
+                                className={`text-base font-extrabold mt-0.5 ${
+                                    sellP >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                }`}
+                            >
+                                {sellP >= 0 ? '+' : '-'}${Math.abs(sellP).toFixed(2)}
+                            </div>
+                        </div>
+                        <div className="rounded-xl border border-cyan-500/25 bg-[#081226] p-3">
+                            <div className="text-[10px] text-cyan-300">ALL BASKET ({eaState?.open_pos ?? 0})</div>
+                            <div
+                                className={`text-base font-extrabold mt-0.5 ${
+                                    totalP >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                }`}
+                            >
+                                {totalP >= 0 ? '+' : '-'}${Math.abs(totalP).toFixed(2)}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* v1.06 Fixed-Dollar Protection & Recovery HUD */}
+                    <Card className="border-cyan-500/25 bg-[#070d1c]/95 text-slate-100">
+                        <CardContent className="p-3.5 space-y-3 font-mono">
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="text-cyan-300 font-bold flex items-center gap-1.5">
+                                    <ShieldAlert className="w-4 h-4 text-cyan-400" />
+                                    PROTECTION &amp; RECOVERY HUD (v1.07 Fixed-$)
+                                </span>
+                                <span className="text-[11px] text-emerald-300">
+                                    ProfitBank: ${(eaState?.profit_bank ?? 0).toFixed(2)}
+                                </span>
+                            </div>
+
+                            {/* Early Smart Trim + S1-S4 LEDs */}
+                            <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2.5 space-y-2">
+                                <div className="flex items-center justify-between text-xs">
+                                    <span
+                                        className={
+                                            eaState?.early_active
+                                                ? 'text-amber-300 font-bold'
+                                                : 'text-slate-300'
+                                        }
+                                    >
+                                        Early Smart Trim:{' '}
+                                        {eaState?.early_active ? 'ACTIVE' : 'READY'} (S:
+                                        {eaState?.early_signals ?? 0}/4)
+                                    </span>
+                                    <span className="text-slate-400">
+                                        -${curLoss.toFixed(0)} / -${earlyTarget}
+                                    </span>
+                                </div>
+                                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                    <div
+                                        className={`h-full transition-all duration-300 ${
+                                            eaState?.early_active ? 'bg-amber-400' : 'bg-cyan-400'
+                                        }`}
+                                        style={{
+                                            width: `${Math.min(100, (curLoss / earlyTarget) * 100)}%`,
+                                        }}
+                                    />
+                                </div>
+                                <div className="grid grid-cols-4 gap-1.5 text-[10px]">
+                                    {[
+                                        { label: 'S1 Imbal', on: eaState?.early_s1 },
+                                        { label: 'S2 Cluster', on: eaState?.early_s2 },
+                                        { label: 'S3 Drain', on: eaState?.early_s3 },
+                                        { label: 'S4 Stuck', on: eaState?.early_s4 },
+                                    ].map((sig) => (
+                                        <div
+                                            key={sig.label}
+                                            className={`px-2 py-1 rounded border text-center ${
+                                                sig.on
+                                                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-300 font-bold'
+                                                    : 'bg-slate-950/60 border-slate-800 text-slate-500'
+                                            }`}
+                                        >
+                                            {sig.label}
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Emergency Trim + Rescue Drain */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2.5">
+                                    <div className="flex justify-between">
+                                        <span
+                                            className={
+                                                eaState?.emerg_active
+                                                    ? 'text-rose-400 font-bold'
+                                                    : 'text-slate-300'
+                                            }
+                                        >
+                                            Emerg Trim: {eaState?.emerg_active ? 'ACTIVE' : 'READY'}
+                                        </span>
+                                        <span className="text-slate-400">
+                                            -${curLoss.toFixed(0)} / -${emergTarget}
+                                        </span>
+                                    </div>
+                                    <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1.5">
+                                        <div
+                                            className="h-full bg-rose-500 transition-all duration-300"
+                                            style={{
+                                                width: `${Math.min(100, (curLoss / emergTarget) * 100)}%`,
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+                                <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2.5 flex items-center justify-between">
+                                    <span className="text-slate-300">Rescue Drain / Streak</span>
+                                    <span className="text-amber-300 font-bold">
+                                        -${(eaState?.rescue_drain_usd ?? 0).toFixed(2)} ({eaState?.rescue_sl_streak ?? 0}x)
+                                    </span>
+                                </div>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    {/* 16-Leg Cumulative Equalizer */}
+                    <Card className="border-cyan-500/25 bg-[#070d1c]/95 text-slate-100">
+                        <CardContent className="p-3.5">
+                            <div className="text-xs font-mono text-slate-400 mb-2">
+                                CUMULATIVE LEG SETS (1–{maxLegs})
+                            </div>
+                            <div className="h-20 flex items-end gap-1">
+                                {Array.from({ length: maxLegs }).map((_, idx) => {
+                                    const item = legsArr[idx];
+                                    const cumProfit = legsArr
+                                        .slice(0, idx + 1)
+                                        .reduce((acc, cur) => acc + (cur?.profit || 0), 0);
+                                    const active = item && item.orders > 0;
+                                    const hPct = !active
+                                        ? 12
+                                        : Math.min(100, Math.max(20, Math.abs(cumProfit) * 2.5));
+                                    const barCls = !active
+                                        ? 'bg-slate-800'
+                                        : cumProfit >= 0
+                                        ? 'bg-emerald-400/80'
+                                        : 'bg-rose-400/80';
+                                    return (
+                                        <div
+                                            key={idx}
+                                            className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
+                                            title={`Leg ${idx + 1}: ${item?.orders || 0} ord, Cum $${cumProfit.toFixed(2)}`}
+                                        >
+                                            <div
+                                                className={`w-full rounded-t transition-all duration-300 ${barCls}`}
+                                                style={{ height: `${hPct}%` }}
+                                            />
+                                            <span className="text-[9px] text-slate-500 font-mono">
+                                                {idx + 1}
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </CardContent>
+                    </Card>
+                </div>
+            </div>
+
+            {/* Remote Action Bar */}
+            <div className="rounded-xl border border-cyan-500/25 bg-[#070d1c]/95 p-3 flex flex-wrap items-center justify-between gap-2 font-mono">
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        size="sm"
+                        disabled={saving}
+                        onClick={() =>
+                            sendCommand(
+                                { action: eaState?.paused ? 'RESUME' : 'PAUSE' },
+                                eaState?.paused ? 'สั่ง RESUME EA แล้ว' : 'สั่ง PAUSE EA แล้ว'
+                            )
+                        }
+                        className={
+                            eaState?.paused
+                                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs'
+                                : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 text-xs'
+                        }
+                    >
+                        {eaState?.paused ? (
+                            <>
+                                <Play className="w-3.5 h-3.5 mr-1" /> RESUME EA
+                            </>
+                        ) : (
+                            <>
+                                <Pause className="w-3.5 h-3.5 mr-1" /> PAUSE EA
+                            </>
+                        )}
+                    </Button>
+
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={saving}
+                        onClick={() => setShowSettings((v) => !v)}
+                        className="border-cyan-500/40 bg-cyan-950/30 text-cyan-300 hover:bg-cyan-900/40 text-xs"
+                    >
+                        <Settings2 className="w-3.5 h-3.5 mr-1" />
+                        {showSettings ? 'ซ่อนตั้งค่า' : 'ตั้งค่า EA'}
+                    </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={saving}
+                        onClick={() => {
+                            if (window.confirm('ยืนยันปิดออเดอร์ฝั่ง BUY ทั้งหมด?')) {
+                                sendCommand({ action: 'CLOSE_BUY' }, 'ส่งคำสั่ง CLOSE BUY แล้ว');
+                            }
+                        }}
+                        className="border-sky-500/40 bg-sky-950/30 text-sky-300 text-xs"
+                    >
+                        Close BUY
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={saving}
+                        onClick={() => {
+                            if (window.confirm('ยืนยันปิดออเดอร์ฝั่ง SELL ทั้งหมด?')) {
+                                sendCommand({ action: 'CLOSE_SELL' }, 'ส่งคำสั่ง CLOSE SELL แล้ว');
+                            }
+                        }}
+                        className="border-rose-500/40 bg-rose-950/30 text-rose-300 text-xs"
+                    >
+                        Close SELL
+                    </Button>
+                    <Button
+                        size="sm"
+                        disabled={saving}
+                        onClick={() => {
+                            if (window.confirm('ยืนยันปิดออเดอร์ทั้งหมดและเริ่มรอบใหม่?')) {
+                                sendCommand({ action: 'CLOSE_ALL' }, 'ส่งคำสั่ง CLOSE ALL แล้ว');
+                            }
+                        }}
+                        className="bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs"
+                    >
+                        <AlertTriangle className="w-3.5 h-3.5 mr-1" /> Close ALL
+                    </Button>
+                </div>
+            </div>
+
+            {/* Settings Drawer */}
+            {showSettings && (
+                <Card className="border-cyan-500/35 bg-[#081022] text-slate-100">
+                    <CardContent className="p-4 space-y-4 font-mono">
+                        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                            <span className="text-sm font-bold text-cyan-300 flex items-center gap-1.5">
+                                <Zap className="w-4 h-4" /> REMOTE EA PARAMETERS (2-WAY SYNC)
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                                กดบันทึกเพื่อส่งค่าไปยัง MT5 ทันที
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Lot Size</Label>
+                                <Input
+                                    type="number"
+                                    step="0.01"
+                                    value={lotSize}
+                                    onChange={(e) => setLotSize(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Total Dist (pts)</Label>
+                                <Input
+                                    type="number"
+                                    value={totalDist}
+                                    onChange={(e) => setTotalDist(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                            <div className="col-span-2">
+                                <Label className="text-[11px] text-slate-400">Spacing Mode</Label>
+                                <select
+                                    value={spacingMode}
+                                    onChange={(e) => setSpacingMode(e.target.value)}
+                                    className="w-full h-8 rounded-md bg-slate-950 border border-slate-700 text-slate-100 px-2 mt-1 text-xs"
+                                >
+                                    {SPACING_MODES.map((m) => (
+                                        <option key={m.value} value={m.value}>
+                                            {m.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Profit Start ($)</Label>
+                                <Input
+                                    type="number"
+                                    value={profitStart}
+                                    onChange={(e) => setProfitStart(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Profit Lock ($)</Label>
+                                <Input
+                                    type="number"
+                                    value={profitLock}
+                                    onChange={(e) => setProfitLock(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Trail Step ($)</Label>
+                                <Input
+                                    type="number"
+                                    value={profitTrail}
+                                    onChange={(e) => setProfitTrail(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Rescue SL ($)</Label>
+                                <Input
+                                    type="number"
+                                    value={rescueSL}
+                                    onChange={(e) => setRescueSL(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Early Start ($)</Label>
+                                <Input
+                                    type="number"
+                                    value={earlyStartUSD}
+                                    onChange={(e) => setEarlyStartUSD(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Early Stop ($)</Label>
+                                <Input
+                                    type="number"
+                                    value={earlyStopUSD}
+                                    onChange={(e) => setEarlyStopUSD(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Emerg Start ($)</Label>
+                                <Input
+                                    type="number"
+                                    value={emergStartUSD}
+                                    onChange={(e) => setEmergStartUSD(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Emerg Stop ($)</Label>
+                                <Input
+                                    type="number"
+                                    value={emergStopUSD}
+                                    onChange={(e) => setEmergStopUSD(e.target.value)}
+                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-4 text-xs pt-1">
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={closeBySide}
+                                    onChange={(e) => setCloseBySide(e.target.checked)}
+                                />
+                                Close by Side
+                            </label>
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={closeByBasket}
+                                    onChange={(e) => setCloseByBasket(e.target.checked)}
+                                />
+                                Close by Basket
+                            </label>
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={closeByLegSets}
+                                    onChange={(e) => setCloseByLegSets(e.target.checked)}
+                                />
+                                Close by Leg Sets
+                            </label>
+                        </div>
+
+                        <Button
+                            disabled={saving}
+                            onClick={handleSaveSettings}
+                            className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold"
+                        >
+                            {saving ? (
+                                <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                            ) : (
+                                <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                            )}
+                            บันทึกและส่งคำสั่งไปยัง MT5 ทันที
+                        </Button>
+                    </CardContent>
+                </Card>
+            )}
+        </div>
+    );
+}
