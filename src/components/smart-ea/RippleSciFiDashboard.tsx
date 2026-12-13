@@ -6,17 +6,29 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter,
+} from '@/components/ui/dialog';
+import RoundHistoryBar, { RoundHistoryTuple } from '@/components/round-history-bar';
+import { cn } from '@/lib/utils';
 import { getGoldSessionRemainingPct, isGoldMarketOpen } from '@/lib/gold-market';
 import { toast } from 'sonner';
 import {
+    Activity,
     AlertTriangle,
     CheckCircle2,
+    ChevronDown,
     Loader2,
     Pause,
     Play,
     RefreshCw,
-    Settings2,
     ShieldAlert,
+    Sliders,
     Wifi,
     WifiOff,
     Zap,
@@ -87,6 +99,7 @@ export interface RippleEAState {
     last_ack_seq: number;
     sync_interval_sec?: number;
     legs?: RippleLegItem[];
+    round_history?: RoundHistoryTuple[] | null;
     active_config?: RippleActiveConfig;
     last_ping?: string;
 }
@@ -133,9 +146,12 @@ export default function RippleSciFiDashboard({
     const [latestVersion, setLatestVersion] = useState<string>('1.07');
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
-    const [showSettings, setShowSettings] = useState(false);
+    const [activeDrawer, setActiveDrawer] = useState<'control' | 'setting' | 'rescue' | null>(null);
+    const [confirmAction, setConfirmAction] = useState<'CLOSE_BUY' | 'CLOSE_SELL' | 'CLOSE_ALL' | null>(null);
     const [saving, setSaving] = useState(false);
     const [formInit, setFormInit] = useState(false);
+    const toggleDrawer = (d: 'control' | 'setting' | 'rescue') =>
+        setActiveDrawer((prev) => (prev === d ? null : d));
 
     // Editable remote settings
     const [lotSize, setLotSize] = useState('0.01');
@@ -187,7 +203,7 @@ export default function RippleSciFiDashboard({
                 Boolean(data.command?.command_seq) &&
                 Number(data.command.command_seq) > Number(st?.last_ack_seq || 0);
 
-            if (!formInit || (!showSettings && !hasPending)) {
+            if (!formInit || (activeDrawer !== 'setting' && activeDrawer !== 'rescue' && !hasPending)) {
                 const src: RippleActiveConfig | undefined =
                     (hasPending ? data.command : st?.active_config) || data.command;
                 if (src) {
@@ -213,7 +229,7 @@ export default function RippleSciFiDashboard({
         } catch {
             // silent retry on next interval
         }
-    }, [port, formInit, showSettings, onDetectedState]);
+    }, [port, formInit, activeDrawer, onDetectedState]);
 
     useEffect(() => {
         fetchControl();
@@ -424,7 +440,7 @@ export default function RippleSciFiDashboard({
             },
             'บันทึกค่า Ripple EA ส่งไปยัง MT5 แล้ว (รอ EA ยืนยันรอบถัดไป)'
         );
-        setShowSettings(false);
+        setActiveDrawer(null);
     };
 
     const totalP = eaState?.total_profit ?? 0;
@@ -641,6 +657,260 @@ export default function RippleSciFiDashboard({
                         </div>
                     </div>
                 </div>
+            </div>
+
+            {/* 3-Button Action Bar (Matched to Vortex: Control, Setting, Rescue) */}
+            <div className="rounded-xl border border-cyan-500/30 bg-[#060c1a]/90 shadow-[0_0_20px_rgba(6,182,212,0.08)] overflow-hidden">
+                <div className="grid grid-cols-3 gap-1.5 p-1.5 sm:p-2">
+                    {/* Button 1: Control */}
+                    <button
+                        type="button"
+                        onClick={() => toggleDrawer('control')}
+                        className={cn(
+                            'flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-mono text-xs sm:text-sm font-bold transition-all border',
+                            activeDrawer === 'control'
+                                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.25)] active:scale-95'
+                                : 'bg-slate-900/80 hover:bg-slate-800/80 border-slate-800 text-slate-300 active:scale-95'
+                        )}
+                    >
+                        <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="truncate">Control</span>
+                        <ChevronDown
+                            className={cn(
+                                'w-3.5 h-3.5 text-cyan-400/80 transition-transform duration-200 shrink-0',
+                                activeDrawer === 'control' && 'rotate-180'
+                            )}
+                        />
+                    </button>
+
+                    {/* Button 2: Setting */}
+                    <button
+                        type="button"
+                        onClick={() => toggleDrawer('setting')}
+                        className={cn(
+                            'flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-mono text-xs sm:text-sm font-bold transition-all border',
+                            activeDrawer === 'setting'
+                                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.25)] active:scale-95'
+                                : 'bg-slate-900/80 hover:bg-slate-800/80 border-slate-800 text-slate-300 active:scale-95'
+                        )}
+                    >
+                        <Sliders className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="truncate">Setting</span>
+                        <ChevronDown
+                            className={cn(
+                                'w-3.5 h-3.5 text-cyan-400/80 transition-transform duration-200 shrink-0',
+                                activeDrawer === 'setting' && 'rotate-180'
+                            )}
+                        />
+                    </button>
+
+                    {/* Button 3: Rescue */}
+                    <button
+                        type="button"
+                        onClick={() => toggleDrawer('rescue')}
+                        className={cn(
+                            'flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-mono text-xs sm:text-sm font-bold transition-all border',
+                            activeDrawer === 'rescue'
+                                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.25)] active:scale-95'
+                                : 'bg-slate-900/80 hover:bg-slate-800/80 border-slate-800 text-slate-300 active:scale-95'
+                        )}
+                    >
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate">Rescue</span>
+                        <ChevronDown
+                            className={cn(
+                                'w-3.5 h-3.5 text-cyan-400/80 transition-transform duration-200 shrink-0',
+                                activeDrawer === 'rescue' && 'rotate-180'
+                            )}
+                        />
+                    </button>
+                </div>
+
+                {/* Collapsible Panel 1: Control */}
+                {activeDrawer === 'control' && (
+                    <div className="p-2.5 sm:p-3 border-t border-cyan-500/20 space-y-2 font-mono">
+                        <Button
+                            className={cn(
+                                'w-full justify-between font-bold text-xs',
+                                eaState?.paused
+                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                    : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40'
+                            )}
+                            disabled={saving}
+                            onClick={() =>
+                                sendCommand(
+                                    { action: eaState?.paused ? 'RESUME' : 'PAUSE' },
+                                    eaState?.paused ? 'สั่งเริ่มรัน EA ต่อ (RESUME) แล้ว' : 'สั่งหยุดออกไม้ใหม่ชั่วคราว (PAUSE) แล้ว'
+                                )
+                            }
+                        >
+                            <span className="flex items-center gap-2">
+                                {eaState?.paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                                <span>{eaState?.paused ? 'เริ่มรัน EA ต่อ (RESUME)' : 'หยุดออกไม้ใหม่ชั่วคราว (PAUSE)'}</span>
+                            </span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-black/30">
+                                {eaState?.paused ? 'START' : 'PAUSE'}
+                            </span>
+                        </Button>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                            <Button
+                                variant="outline"
+                                disabled={saving || (eaState?.open_buy ?? 0) === 0}
+                                onClick={() => setConfirmAction('CLOSE_BUY')}
+                                className="justify-between border-sky-500/40 bg-sky-950/30 text-sky-300 hover:bg-sky-900/40 text-xs"
+                            >
+                                <span>ปิดฝั่ง BUY ({eaState?.open_buy ?? 0})</span>
+                                <span className={buyP >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                    {buyP >= 0 ? '+' : '-'}${Math.abs(buyP).toFixed(2)}
+                                </span>
+                            </Button>
+
+                            <Button
+                                variant="outline"
+                                disabled={saving || (eaState?.open_sell ?? 0) === 0}
+                                onClick={() => setConfirmAction('CLOSE_SELL')}
+                                className="justify-between border-rose-500/40 bg-rose-950/30 text-rose-300 hover:bg-rose-900/40 text-xs"
+                            >
+                                <span>ปิดฝั่ง SELL ({eaState?.open_sell ?? 0})</span>
+                                <span className={sellP >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                    {sellP >= 0 ? '+' : '-'}${Math.abs(sellP).toFixed(2)}
+                                </span>
+                            </Button>
+
+                            <Button
+                                variant="destructive"
+                                disabled={saving || (eaState?.open_pos ?? 0) === 0}
+                                onClick={() => setConfirmAction('CLOSE_ALL')}
+                                className="justify-between text-xs font-bold"
+                            >
+                                <span className="flex items-center gap-1.5">
+                                    <AlertTriangle className="w-3.5 h-3.5" />
+                                    <span>ปิดทั้งหมด ({eaState?.open_pos ?? 0})</span>
+                                </span>
+                                <span>
+                                    {totalP >= 0 ? '+' : '-'}${Math.abs(totalP).toFixed(2)}
+                                </span>
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
+                {/* Collapsible Panel 2: Setting */}
+                {activeDrawer === 'setting' && (
+                    <div className="p-3 sm:p-4 border-t border-cyan-500/20 space-y-3 font-mono bg-[#081022]">
+                        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                            <span className="text-xs sm:text-sm font-bold text-cyan-300 flex items-center gap-1.5">
+                                <Zap className="w-4 h-4" /> GRID &amp; PROFIT SETTINGS (2-WAY SYNC)
+                            </span>
+                            <span className="text-[10px] text-slate-400">ส่งค่าไปยัง MT5 ทันที</span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Lot Size</Label>
+                                <Input type="number" step="0.01" value={lotSize} onChange={(e) => setLotSize(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Total Dist (pts)</Label>
+                                <Input type="number" value={totalDist} onChange={(e) => setTotalDist(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div className="col-span-2">
+                                <Label className="text-[11px] text-slate-400">Spacing Mode</Label>
+                                <select value={spacingMode} onChange={(e) => setSpacingMode(e.target.value)} className="w-full h-8 rounded-md bg-slate-950 border border-slate-700 text-slate-100 px-2 mt-1 text-xs">
+                                    {SPACING_MODES.map((m) => (
+                                        <option key={m.value} value={m.value}>{m.label}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Profit Start ($)</Label>
+                                <Input type="number" value={profitStart} onChange={(e) => setProfitStart(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Profit Lock ($)</Label>
+                                <Input type="number" value={profitLock} onChange={(e) => setProfitLock(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Trail Step ($)</Label>
+                                <Input type="number" value={profitTrail} onChange={(e) => setProfitTrail(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-4 text-xs pt-1">
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                <input type="checkbox" checked={closeBySide} onChange={(e) => setCloseBySide(e.target.checked)} />
+                                Close by Side
+                            </label>
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                <input type="checkbox" checked={closeByBasket} onChange={(e) => setCloseByBasket(e.target.checked)} />
+                                Close by Basket
+                            </label>
+                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                <input type="checkbox" checked={closeByLegSets} onChange={(e) => setCloseByLegSets(e.target.checked)} />
+                                Close by Leg Sets
+                            </label>
+                        </div>
+
+                        <Button disabled={saving} onClick={handleSaveSettings} className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">
+                            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <CheckCircle2 className="w-4 h-4 mr-1.5" />}
+                            บันทึกค่า Grid &amp; Profit ส่งไปยัง MT5
+                        </Button>
+                    </div>
+                )}
+
+                {/* Collapsible Panel 3: Rescue & Fixed-$ Protection */}
+                {activeDrawer === 'rescue' && (
+                    <div className="p-3 sm:p-4 border-t border-cyan-500/20 space-y-3 font-mono bg-[#081022]">
+                        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                            <span className="text-xs sm:text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                                <ShieldAlert className="w-4 h-4" /> RESCUE LEG &amp; FIXED-$ SMART TRIM
+                            </span>
+                            <span className="text-[10px] text-emerald-300">
+                                ProfitBank: ${(eaState?.profit_bank ?? 0).toFixed(2)}
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Rescue SL ($)</Label>
+                                <Input type="number" value={rescueSL} onChange={(e) => setRescueSL(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Rescue Timeout (min)</Label>
+                                <Input type="number" value={rescueTimeout} onChange={(e) => setRescueTimeout(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Trim Gate Mode</Label>
+                                <select value={trimGateMode} onChange={(e) => setTrimGateMode(e.target.value)} className="w-full h-8 rounded-md bg-slate-950 border border-slate-700 text-slate-100 px-2 mt-1 text-xs">
+                                    <option value="0">0: Fixed Dollar ($)</option>
+                                    <option value="1">1: % of Balance</option>
+                                </select>
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Early Start ($)</Label>
+                                <Input type="number" value={earlyStartUSD} onChange={(e) => setEarlyStartUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Early Stop ($)</Label>
+                                <Input type="number" value={earlyStopUSD} onChange={(e) => setEarlyStopUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Emerg Start ($)</Label>
+                                <Input type="number" value={emergStartUSD} onChange={(e) => setEmergStartUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                            <div>
+                                <Label className="text-[11px] text-slate-400">Emerg Stop ($)</Label>
+                                <Input type="number" value={emergStopUSD} onChange={(e) => setEmergStopUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            </div>
+                        </div>
+
+                        <Button disabled={saving} onClick={handleSaveSettings} className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">
+                            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <CheckCircle2 className="w-4 h-4 mr-1.5" />}
+                            บันทึกค่า Rescue &amp; Trim ส่งไปยัง MT5
+                        </Button>
+                    </div>
+                )}
             </div>
 
             {/* Main Grid: Sci-Fi Concentric Ring + Telemetry Cards */}
@@ -882,254 +1152,102 @@ export default function RippleSciFiDashboard({
                 </div>
             </div>
 
-            {/* Remote Action Bar */}
-            <div className="rounded-xl border border-cyan-500/25 bg-[#070d1c]/95 p-3 flex flex-wrap items-center justify-between gap-2 font-mono">
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        size="sm"
-                        disabled={saving}
-                        onClick={() =>
-                            sendCommand(
-                                { action: eaState?.paused ? 'RESUME' : 'PAUSE' },
-                                eaState?.paused ? 'สั่ง RESUME EA แล้ว' : 'สั่ง PAUSE EA แล้ว'
-                            )
-                        }
-                        className={
-                            eaState?.paused
-                                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs'
-                                : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 text-xs'
-                        }
-                    >
-                        {eaState?.paused ? (
-                            <>
-                                <Play className="w-3.5 h-3.5 mr-1" /> RESUME EA
-                            </>
-                        ) : (
-                            <>
-                                <Pause className="w-3.5 h-3.5 mr-1" /> PAUSE EA
-                            </>
-                        )}
-                    </Button>
+            {/* Bottom Closed Cycle History Bar (Matched to Vortex RoundHistoryBar) */}
+            <RoundHistoryBar
+                rounds={eaState?.round_history}
+                currency={eaState?.currency || 'USD'}
+            />
 
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={saving}
-                        onClick={() => setShowSettings((v) => !v)}
-                        className="border-cyan-500/40 bg-cyan-950/30 text-cyan-300 hover:bg-cyan-900/40 text-xs"
-                    >
-                        <Settings2 className="w-3.5 h-3.5 mr-1" />
-                        {showSettings ? 'ซ่อนตั้งค่า' : 'ตั้งค่า EA'}
-                    </Button>
-                </div>
+            {/* Vortex-Style Confirmation Dialog with Live Telemetry Context */}
+            <Dialog open={Boolean(confirmAction)} onOpenChange={(open) => !open && setConfirmAction(null)}>
+                <DialogContent className="bg-[#0b0f19] border border-cyan-500/30 text-slate-100 max-w-sm rounded-2xl shadow-[0_0_40px_rgba(6,182,212,0.2)] font-mono">
+                    <DialogHeader>
+                        <DialogTitle className="text-sm font-bold text-rose-400 flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 shrink-0" />
+                            {confirmAction === 'CLOSE_BUY'
+                                ? 'ยืนยันปิดออเดอร์ฝั่ง BUY ทั้งหมด?'
+                                : confirmAction === 'CLOSE_SELL'
+                                ? 'ยืนยันปิดออเดอร์ฝั่ง SELL ทั้งหมด?'
+                                : 'ยืนยันปิดออเดอร์ทั้งหมดและเริ่มรอบใหม่?'}
+                        </DialogTitle>
+                        <DialogDescription className="text-xs text-slate-400">
+                            ตรวจสอบข้อมูลพอร์ตและกำไร/ขาดทุนลอยตัวก่อนส่งคำสั่งไปยัง MT5 (Port {port})
+                        </DialogDescription>
+                    </DialogHeader>
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={saving}
-                        onClick={() => {
-                            if (window.confirm('ยืนยันปิดออเดอร์ฝั่ง BUY ทั้งหมด?')) {
-                                sendCommand({ action: 'CLOSE_BUY' }, 'ส่งคำสั่ง CLOSE BUY แล้ว');
-                            }
-                        }}
-                        className="border-sky-500/40 bg-sky-950/30 text-sky-300 text-xs"
-                    >
-                        Close BUY
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={saving}
-                        onClick={() => {
-                            if (window.confirm('ยืนยันปิดออเดอร์ฝั่ง SELL ทั้งหมด?')) {
-                                sendCommand({ action: 'CLOSE_SELL' }, 'ส่งคำสั่ง CLOSE SELL แล้ว');
-                            }
-                        }}
-                        className="border-rose-500/40 bg-rose-950/30 text-rose-300 text-xs"
-                    >
-                        Close SELL
-                    </Button>
-                    <Button
-                        size="sm"
-                        disabled={saving}
-                        onClick={() => {
-                            if (window.confirm('ยืนยันปิดออเดอร์ทั้งหมดและเริ่มรอบใหม่?')) {
-                                sendCommand({ action: 'CLOSE_ALL' }, 'ส่งคำสั่ง CLOSE ALL แล้ว');
-                            }
-                        }}
-                        className="bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs"
-                    >
-                        <AlertTriangle className="w-3.5 h-3.5 mr-1" /> Close ALL
-                    </Button>
-                </div>
-            </div>
-
-            {/* Settings Drawer */}
-            {showSettings && (
-                <Card className="border-cyan-500/35 bg-[#081022] text-slate-100">
-                    <CardContent className="p-4 space-y-4 font-mono">
-                        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                            <span className="text-sm font-bold text-cyan-300 flex items-center gap-1.5">
-                                <Zap className="w-4 h-4" /> REMOTE EA PARAMETERS (2-WAY SYNC)
-                            </span>
-                            <span className="text-[11px] text-slate-400">
-                                กดบันทึกเพื่อส่งค่าไปยัง MT5 ทันที
+                    <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-3 space-y-2 text-xs">
+                        <div className="flex justify-between">
+                            <span className="text-slate-400">จำนวนออเดอร์ที่จะปิด:</span>
+                            <strong className="text-slate-100">
+                                {confirmAction === 'CLOSE_BUY'
+                                    ? `${eaState?.open_buy ?? 0} ไม้ (BUY)`
+                                    : confirmAction === 'CLOSE_SELL'
+                                    ? `${eaState?.open_sell ?? 0} ไม้ (SELL)`
+                                    : `${eaState?.open_pos ?? 0} ไม้ (BUY ${eaState?.open_buy ?? 0} / SELL ${eaState?.open_sell ?? 0})`}
+                            </strong>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="text-slate-400">กำไร/ขาดทุนส่วนที่จะปิด:</span>
+                            {(() => {
+                                const targetP =
+                                    confirmAction === 'CLOSE_BUY'
+                                        ? buyP
+                                        : confirmAction === 'CLOSE_SELL'
+                                        ? sellP
+                                        : totalP;
+                                return (
+                                    <strong className={targetP >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                        {targetP >= 0 ? '+' : '-'}${Math.abs(targetP).toFixed(2)} ({eaState?.currency || 'USD'})
+                                    </strong>
+                                );
+                            })()}
+                        </div>
+                        <div className="flex justify-between border-t border-slate-800 pt-1.5">
+                            <span className="text-slate-400">ขาปัจจุบัน / ProfitBank:</span>
+                            <strong className="text-cyan-300">
+                                Leg {eaState?.current_leg ?? 0}/{maxLegs} • ${(eaState?.profit_bank ?? 0).toFixed(2)}
+                            </strong>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="text-slate-400">Balance / Equity:</span>
+                            <span className="text-slate-200">
+                                ${balanceVal.toLocaleString('en-US', { minimumFractionDigits: 2 })} / ${equityVal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                             </span>
                         </div>
+                    </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Lot Size</Label>
-                                <Input
-                                    type="number"
-                                    step="0.01"
-                                    value={lotSize}
-                                    onChange={(e) => setLotSize(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Total Dist (pts)</Label>
-                                <Input
-                                    type="number"
-                                    value={totalDist}
-                                    onChange={(e) => setTotalDist(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                            <div className="col-span-2">
-                                <Label className="text-[11px] text-slate-400">Spacing Mode</Label>
-                                <select
-                                    value={spacingMode}
-                                    onChange={(e) => setSpacingMode(e.target.value)}
-                                    className="w-full h-8 rounded-md bg-slate-950 border border-slate-700 text-slate-100 px-2 mt-1 text-xs"
-                                >
-                                    {SPACING_MODES.map((m) => (
-                                        <option key={m.value} value={m.value}>
-                                            {m.label}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Profit Start ($)</Label>
-                                <Input
-                                    type="number"
-                                    value={profitStart}
-                                    onChange={(e) => setProfitStart(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Profit Lock ($)</Label>
-                                <Input
-                                    type="number"
-                                    value={profitLock}
-                                    onChange={(e) => setProfitLock(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Trail Step ($)</Label>
-                                <Input
-                                    type="number"
-                                    value={profitTrail}
-                                    onChange={(e) => setProfitTrail(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Rescue SL ($)</Label>
-                                <Input
-                                    type="number"
-                                    value={rescueSL}
-                                    onChange={(e) => setRescueSL(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Early Start ($)</Label>
-                                <Input
-                                    type="number"
-                                    value={earlyStartUSD}
-                                    onChange={(e) => setEarlyStartUSD(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Early Stop ($)</Label>
-                                <Input
-                                    type="number"
-                                    value={earlyStopUSD}
-                                    onChange={(e) => setEarlyStopUSD(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Emerg Start ($)</Label>
-                                <Input
-                                    type="number"
-                                    value={emergStartUSD}
-                                    onChange={(e) => setEmergStartUSD(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Emerg Stop ($)</Label>
-                                <Input
-                                    type="number"
-                                    value={emergStopUSD}
-                                    onChange={(e) => setEmergStopUSD(e.target.value)}
-                                    className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-4 text-xs pt-1">
-                            <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={closeBySide}
-                                    onChange={(e) => setCloseBySide(e.target.checked)}
-                                />
-                                Close by Side
-                            </label>
-                            <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={closeByBasket}
-                                    onChange={(e) => setCloseByBasket(e.target.checked)}
-                                />
-                                Close by Basket
-                            </label>
-                            <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={closeByLegSets}
-                                    onChange={(e) => setCloseByLegSets(e.target.checked)}
-                                />
-                                Close by Leg Sets
-                            </label>
-                        </div>
-
+                    <DialogFooter className="grid grid-cols-2 gap-2 sm:gap-2">
                         <Button
+                            type="button"
+                            variant="outline"
                             disabled={saving}
-                            onClick={handleSaveSettings}
-                            className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold"
+                            onClick={() => setConfirmAction(null)}
+                            className="border-slate-700 bg-slate-900 text-slate-300 text-xs"
                         >
-                            {saving ? (
-                                <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
-                            ) : (
-                                <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                            )}
-                            บันทึกและส่งคำสั่งไปยัง MT5 ทันที
+                            ยกเลิก
                         </Button>
-                    </CardContent>
-                </Card>
-            )}
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            disabled={saving}
+                            onClick={() => {
+                                const act = confirmAction;
+                                setConfirmAction(null);
+                                if (act === 'CLOSE_BUY') {
+                                    sendCommand({ action: 'CLOSE_BUY' }, 'ส่งคำสั่งปิดฝั่ง BUY ทั้งหมดแล้ว');
+                                } else if (act === 'CLOSE_SELL') {
+                                    sendCommand({ action: 'CLOSE_SELL' }, 'ส่งคำสั่งปิดฝั่ง SELL ทั้งหมดแล้ว');
+                                } else if (act === 'CLOSE_ALL') {
+                                    sendCommand({ action: 'CLOSE_ALL' }, 'ส่งคำสั่งปิดออเดอร์ทั้งหมดและเริ่มรอบใหม่แล้ว');
+                                }
+                            }}
+                            className="font-bold text-xs"
+                        >
+                            ยืนยันส่งคำสั่ง
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

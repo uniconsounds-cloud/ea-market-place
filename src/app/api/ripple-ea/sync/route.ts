@@ -23,7 +23,7 @@ export async function POST(req: Request) {
         const [{ data: existingStateRow }, { data: cmdRow }] = await Promise.all([
             supabase
                 .from('farm_port_status')
-                .select('last_viewed_at')
+                .select('last_viewed_at, system_code')
                 .eq('port_number', `rp_state_${port}`)
                 .maybeSingle(),
             supabase
@@ -32,6 +32,16 @@ export async function POST(req: Request) {
                 .eq('port_number', `rp_cmd_${port}`)
                 .maybeSingle(),
         ]);
+
+        let existingRoundHistory: unknown = null;
+        if ((!Array.isArray(body.round_history) || body.round_history.length === 0) && existingStateRow?.system_code) {
+            try {
+                const prev = JSON.parse(existingStateRow.system_code);
+                if (Array.isArray(prev?.round_history)) {
+                    existingRoundHistory = prev.round_history;
+                }
+            } catch {}
+        }
 
         const lastViewedMs = existingStateRow?.last_viewed_at
             ? new Date(existingStateRow.last_viewed_at).getTime()
@@ -77,6 +87,7 @@ export async function POST(req: Request) {
             last_ack_seq: Number(body.last_ack_seq || 0),
             sync_interval_sec: Number(body.sync_interval_sec || adaptiveInterval),
             legs: Array.isArray(body.legs) ? body.legs : [],
+            round_history: (Array.isArray(body.round_history) && body.round_history.length > 0) ? body.round_history : (existingRoundHistory ?? []),
             active_config: body.active_config || {},
             last_ping: nowIso,
         };
