@@ -145,6 +145,7 @@ export default function RippleSciFiDashboard({
     const [lastCmd, setLastCmd] = useState<any>(null);
     const [latestVersion, setLatestVersion] = useState<string>('1.07');
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+    const [minBalanceInfo, setMinBalanceInfo] = useState<{ min: number; acc: number; tolPct: number }>({ min: 0, acc: 0, tolPct: 25 });
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
     const [activeDrawer, setActiveDrawer] = useState<'control' | 'setting' | 'rescue' | null>(null);
     const [confirmAction, setConfirmAction] = useState<'CLOSE_BUY' | 'CLOSE_SELL' | 'CLOSE_ALL' | null>(null);
@@ -186,6 +187,13 @@ export default function RippleSciFiDashboard({
             setLastCmd(data.command || null);
             if (data.latest_version) setLatestVersion(String(data.latest_version));
             if (data.download_url) setDownloadUrl(String(data.download_url));
+            if (data.min_balance !== undefined) {
+                setMinBalanceInfo({
+                    min: Number(data.min_balance) || 0,
+                    acc: Number(data.acceptable_min_balance) || 0,
+                    tolPct: Number(data.min_balance_tolerance_pct ?? 25),
+                });
+            }
             onDetectedState?.(st);
 
             if (st) {
@@ -464,6 +472,12 @@ export default function RippleSciFiDashboard({
     const equityVal = eaState?.equity ?? 0;
     const safeBalance = balanceVal > 0 ? balanceVal : 1;
     const floatingPnlPct = (totalP / safeBalance) * 100;
+    const effectiveCapital = Math.max(balanceVal, equityVal);
+    const unitMult = eaState?.currency === 'USC' ? 100 : 1;
+    const dispMinCap = minBalanceInfo.min * unitMult;
+    const accMinCap = minBalanceInfo.acc * unitMult;
+    const isBelowRecommended = Boolean(eaState && dispMinCap > 0 && effectiveCapital > 0 && effectiveCapital < dispMinCap);
+    const isBelowAcceptable = Boolean(eaState && accMinCap > 0 && effectiveCapital > 0 && effectiveCapital < accMinCap);
 
     const secAngle = clockNow.getSeconds() * 6;
     const minAngle = clockNow.getMinutes() * 6 + clockNow.getSeconds() * 0.1;
@@ -605,18 +619,37 @@ export default function RippleSciFiDashboard({
                                 <span className="text-[10px] text-slate-400">(เวอร์ชันล่าสุด)</span>
                             </div>
                         )}
-                        {isMarketOpenNow ? (
-                            <span className="text-[10px] text-slate-500">
-                                SYNC {eaState?.sync_interval_sec || 15}s
-                            </span>
-                        ) : (
-                            <span
-                                title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"
-                                className="rounded bg-amber-500/15 border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300"
-                            >
-                                ตลาดปิด
-                            </span>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            {isBelowRecommended && (
+                                <span
+                                    title={
+                                        isBelowAcceptable
+                                            ? `ทุนต่ำกว่าเกณฑ์ที่ระบบยอมรับได้ (${accMinCap.toLocaleString()} ${eaState?.currency || 'USD'}) — กรุณาเติมทุนเพื่อให้ EA ทำงานต่อ`
+                                            : `ทุนต่ำกว่าเกณฑ์แนะนำ (${dispMinCap.toLocaleString()} ${eaState?.currency || 'USD'}) แต่ยังอยู่ในช่วงผ่อนผันถึง ${accMinCap.toLocaleString()} ${eaState?.currency || 'USD'} (-${minBalanceInfo.tolPct}%)`
+                                    }
+                                    className={cn(
+                                        'rounded px-1.5 py-0.5 text-[10px] font-bold border',
+                                        isBelowAcceptable
+                                            ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse'
+                                            : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                    )}
+                                >
+                                    {isBelowAcceptable ? 'ทุนต่ำกว่าเกณฑ์หยุด' : 'ทุนต่ำกว่าเกณฑ์'}
+                                </span>
+                            )}
+                            {isMarketOpenNow ? (
+                                <span className="text-[10px] text-slate-500">
+                                    SYNC {eaState?.sync_interval_sec || 15}s
+                                </span>
+                            ) : (
+                                <span
+                                    title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"
+                                    className="rounded bg-amber-500/15 border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300"
+                                >
+                                    ตลาดปิด
+                                </span>
+                            )}
+                        </div>
                     </div>
 
                     <div className="grid grid-cols-3 gap-1.5 w-full">

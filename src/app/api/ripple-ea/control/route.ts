@@ -23,7 +23,7 @@ export async function GET(req: Request) {
         const [{ data: stateRow }, { data: cmdRow }, { data: productRow }, { data: mainPortRow }] = await Promise.all([
             supabase.from('farm_port_status').select('system_code, last_ping').eq('port_number', `rp_state_${port}`).maybeSingle(),
             supabase.from('farm_port_status').select('system_code').eq('port_number', `rp_cmd_${port}`).maybeSingle(),
-            supabase.from('products').select('version, file_url').eq('product_key', 'SMART-RIPPLE-01').maybeSingle(),
+            supabase.from('products').select('*').eq('product_key', 'SMART-RIPPLE-01').maybeSingle(),
             supabase.from('farm_port_status').select('account_type').eq('port_number', port).maybeSingle(),
         ]);
 
@@ -56,12 +56,20 @@ export async function GET(req: Request) {
             ? (Date.now() - new Date(state.last_ping).getTime()) < onlineThresholdMs
             : false;
 
+        const minBal = Number((productRow as any)?.min_balance || 0);
+        const tolPct = Math.min(90, Math.max(0, Number((productRow as any)?.min_balance_tolerance_pct ?? 25)));
+        const accMinBal = minBal * (1 - tolPct / 100);
+
         return NextResponse.json({
             success: true,
             port_number: port,
             is_online: isOnline,
             latest_version: productRow?.version || '1.07',
             download_url: productRow?.file_url || null,
+            min_balance: minBal,
+            min_balance_tolerance_pct: tolPct,
+            acceptable_min_balance: Number(accMinBal.toFixed(2)),
+            product_currency: (productRow as any)?.currency || 'USD',
             state,
             command,
         });

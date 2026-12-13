@@ -410,6 +410,7 @@ function SmartEACockpitContent() {
     const [lastCommand, setLastCommand] = useState<any>(null);
     const [latestVersion, setLatestVersion] = useState<string>('1.14');
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+    const [minBalanceInfo, setMinBalanceInfo] = useState<{ min: number; acc: number; tolPct: number }>({ min: 0, acc: 0, tolPct: 25 });
     const [confirmCloseAll, setConfirmCloseAll] = useState(false);
     const [isFreezeVoteExpanded, setIsFreezeVoteExpanded] = useState(false);
     const [pnlJitter, setPnlJitter] = useState(0);
@@ -574,6 +575,13 @@ function SmartEACockpitContent() {
                 setLastCommand(data.command || null);
                 if (data.latest_version) setLatestVersion(String(data.latest_version));
                 if (data.download_url) setDownloadUrl(String(data.download_url));
+                if (data.min_balance !== undefined) {
+                    setMinBalanceInfo({
+                        min: Number(data.min_balance) || 0,
+                        acc: Number(data.acceptable_min_balance) || 0,
+                        tolPct: Number(data.min_balance_tolerance_pct ?? 25),
+                    });
+                }
 
                 // Continuously keep form fields synced with live EA active_config (unless user is currently editing Setting or a command is pending Ack)
                 const hasPendingCmd =
@@ -1236,18 +1244,45 @@ function SmartEACockpitContent() {
                                         <span className="text-[10px] text-slate-400">(เวอร์ชันล่าสุด)</span>
                                     </div>
                                 )}
-                                {isMarketOpenNow ? (
-                                    <span className="text-[10px] text-slate-500">
-                                        SYNC {(eaState as any)?.sync_interval_sec || 15}s
-                                    </span>
-                                ) : (
-                                    <span
-                                        title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"
-                                        className="rounded bg-amber-500/15 border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300"
-                                    >
-                                        ตลาดปิด
-                                    </span>
-                                )}
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    {(() => {
+                                        const effCap = Math.max(balanceVal, liveEquity);
+                                        const mult = cur === 'USC' ? 100 : 1;
+                                        const dispMin = minBalanceInfo.min * mult;
+                                        const accMin = minBalanceInfo.acc * mult;
+                                        if (!eaState || dispMin <= 0 || effCap <= 0 || effCap >= dispMin) return null;
+                                        const isStop = accMin > 0 && effCap < accMin;
+                                        return (
+                                            <span
+                                                title={
+                                                    isStop
+                                                        ? `ทุนต่ำกว่าเกณฑ์ที่ระบบยอมรับได้ (${accMin.toLocaleString()} ${cur})`
+                                                        : `ทุนต่ำกว่าเกณฑ์แนะนำ (${dispMin.toLocaleString()} ${cur}) แต่ยังอยู่ในช่วงผ่อนผันถึง ${accMin.toLocaleString()} ${cur}`
+                                                }
+                                                className={cn(
+                                                    'rounded px-1.5 py-0.5 text-[10px] font-bold border',
+                                                    isStop
+                                                        ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse'
+                                                        : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                                                )}
+                                            >
+                                                {isStop ? 'ทุนต่ำกว่าเกณฑ์หยุด' : 'ทุนต่ำกว่าเกณฑ์'}
+                                            </span>
+                                        );
+                                    })()}
+                                    {isMarketOpenNow ? (
+                                        <span className="text-[10px] text-slate-500">
+                                            SYNC {(eaState as any)?.sync_interval_sec || 15}s
+                                        </span>
+                                    ) : (
+                                        <span
+                                            title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"
+                                            className="rounded bg-amber-500/15 border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300"
+                                        >
+                                            ตลาดปิด
+                                        </span>
+                                    )}
+                                </div>
                             </div>
 
                             {/* Row 2: 3 Full-Width Status Signals (LINK, CFG, MODE) with clear descriptions */}

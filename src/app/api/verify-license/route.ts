@@ -125,14 +125,14 @@ export async function POST(req: Request) {
         if (!isUUID) {
             let { data: product } = await supabase
                 .from('products')
-                .select('id, min_balance, currency, product_key, name')
+                .select('*')
                 .eq('product_key', product_id)
                 .maybeSingle();
 
             if (!product && product_id === 'EZM-PRIME-V1') {
                 const { data: maxProd } = await supabase
                     .from('products')
-                    .select('id, min_balance, currency, product_key, name')
+                    .select('*')
                     .eq('product_key', 'EZM-MAX-V1')
                     .single();
                 if (maxProd) product = maxProd;
@@ -142,7 +142,7 @@ export async function POST(req: Request) {
                 const cleanId = product_id.replace(/[-_\s]/g, '').toLowerCase();
                 const { data: allProds } = await supabase
                     .from('products')
-                    .select('id, min_balance, currency, product_key, name, is_active');
+                    .select('*');
                 if (allProds) {
                     // Prioritize active products first
                     product = allProds.find(p => 
@@ -172,7 +172,7 @@ export async function POST(req: Request) {
         } else {
             const { data: product } = await supabase
                 .from('products')
-                .select('id, min_balance, currency, product_key, name')
+                .select('*')
                 .eq('id', targetProductUUID)
                 .single();
             if (product) {
@@ -229,7 +229,7 @@ export async function POST(req: Request) {
             for (const altKey of alternateKeys) {
                 const { data: altProduct } = await supabase
                     .from('products')
-                    .select('id, min_balance, currency, product_key, name')
+                    .select('*')
                     .eq('product_key', altKey)
                     .single();
                 if (altProduct) {
@@ -255,7 +255,7 @@ export async function POST(req: Request) {
             const cleanResolvedName = (resolvedProduct?.name || '').replace(/[-_\s]/g, '').toLowerCase();
             const { data: siblingProds } = await supabase
                 .from('products')
-                .select('id, min_balance, currency, product_key, name')
+                .select('*')
                 .neq('id', targetProductUUID);
             if (siblingProds) {
                 const candidates = siblingProds.filter(p => 
@@ -522,13 +522,19 @@ export async function POST(req: Request) {
             (equity !== undefined && !isNaN(Number(equity))) ? Number(equity) : 0
         );
 
-        if (!isBypassBalance && productMinBalance > 0 && effectiveCapital > 0 && effectiveCapital < productMinBalance) {
+        const tolerancePct = Math.min(90, Math.max(0, Number(resolvedProduct?.min_balance_tolerance_pct ?? 25)));
+        const acceptableMinBalance = productMinBalance * (1 - tolerancePct / 100);
+
+        if (!isBypassBalance && acceptableMinBalance > 0 && effectiveCapital > 0 && effectiveCapital < acceptableMinBalance) {
             const displayMin = resolvedProduct?.currency === 'USC' 
                 ? `$${resolvedProduct.min_balance || (productMinBalance / 100)} (${productMinBalance.toLocaleString()} USC)`
                 : `$${productMinBalance}`;
+            const displayAcc = resolvedProduct?.currency === 'USC'
+                ? `${acceptableMinBalance.toLocaleString()} USC`
+                : `$${Number(acceptableMinBalance.toFixed(2))}`;
             return NextResponse.json({ 
                 status: 'insufficient_balance', 
-                message: `Insufficient Balance. Minimum required: ${displayMin}` 
+                message: `Insufficient Balance. Display Min: ${displayMin}, Acceptable Min: ${displayAcc}` 
             }, { status: 200 });
         }
 

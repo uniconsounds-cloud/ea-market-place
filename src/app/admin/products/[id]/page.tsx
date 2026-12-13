@@ -118,6 +118,7 @@ export default function ProductFormPage() {
         asset_class: 'gold',
         strategy: 'trend_following',
         min_balance: 0,
+        min_balance_tolerance_pct: 25,
         allow_rent: true,
         allow_ib: true,
         is_multi_port: false,
@@ -182,6 +183,7 @@ export default function ProductFormPage() {
                 asset_class: data.asset_class || 'gold',
                 strategy: data.strategy || 'trend_following',
                 min_balance: data.min_balance || 0,
+                min_balance_tolerance_pct: data.min_balance_tolerance_pct ?? 25,
                 allow_rent: data.allow_rent !== false,
                 allow_ib: data.allow_ib !== false,
                 is_multi_port: data.is_multi_port || false,
@@ -364,6 +366,7 @@ export default function ProductFormPage() {
         setLoading(true);
         try {
             const parsedMinBalance = parseFloat(formData.min_balance as unknown as string) || 0;
+            const parsedTolerancePct = Math.min(90, Math.max(0, parseFloat(formData.min_balance_tolerance_pct as unknown as string) || 0));
             if (parsedMinBalance <= 0) {
                 alert('กรุณาระบุทุนขั้นต่ำ (Min Balance) ให้มากกว่า 0 หรือตั้งค่าให้ถูกต้อง');
                 setLoading(false);
@@ -384,6 +387,7 @@ export default function ProductFormPage() {
                 platform: formData.platform,
                 strategy: formData.strategy,
                 min_balance: parsedMinBalance,
+                min_balance_tolerance_pct: parsedTolerancePct,
                 allow_rent: formData.allow_rent,
                 allow_ib: formData.allow_ib,
                 is_multi_port: formData.is_multi_port,
@@ -1330,14 +1334,56 @@ function EditForm({ formData, setFormData, handleChange, handleImageUpload, hand
                     />
                 </div>
                 <div className="space-y-2">
-                    <label className="text-sm font-medium">ขั้นต่ำพอร์ต (Min Balance) $</label>
+                    <label className="text-sm font-medium">ขั้นต่ำพอร์ตที่แสดงให้ลูกค้า (Min Balance) $</label>
                     <Input
                         type="number"
                         name="min_balance"
                         value={formData.min_balance}
                         onChange={handleChange}
-                        placeholder="Ex. 100"
+                        placeholder="Ex. 200"
                     />
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                        <div>
+                            <label className="text-xs font-medium text-muted-foreground">ผ่อนผันทุนต่ำกว่าเกณฑ์ได้ (%)</label>
+                            <Input
+                                type="number"
+                                min={0}
+                                max={90}
+                                step={1}
+                                name="min_balance_tolerance_pct"
+                                value={formData.min_balance_tolerance_pct}
+                                onChange={handleChange}
+                                placeholder="25"
+                            />
+                        </div>
+                        <div>
+                            <label className="text-xs font-medium text-muted-foreground">ทุนขั้นต่ำที่ระบบยอมรับได้ ($)</label>
+                            <Input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={
+                                    Number(formData.min_balance) > 0
+                                        ? Number((Number(formData.min_balance) * (1 - Math.min(90, Math.max(0, Number(formData.min_balance_tolerance_pct) || 0)) / 100)).toFixed(2))
+                                        : 0
+                                }
+                                onChange={(e) => {
+                                    const minB = Number(formData.min_balance) || 0;
+                                    const acc = Math.max(0, parseFloat(e.target.value) || 0);
+                                    if (minB > 0) {
+                                        const pct = Math.min(90, Math.max(0, ((minB - acc) / minB) * 100));
+                                        setFormData((p: any) => ({ ...p, min_balance_tolerance_pct: Number(pct.toFixed(2)) }));
+                                    }
+                                }}
+                                placeholder="150"
+                            />
+                        </div>
+                    </div>
+                    {Number(formData.min_balance) > 0 && (
+                        <p className="text-[11px] text-emerald-500 font-medium">
+                            * แจ้งลูกค้า ${Number(formData.min_balance).toLocaleString()} แต่ EA ยอมให้ทำงานต่อได้ถึง ${Number((Number(formData.min_balance) * (1 - Math.min(90, Math.max(0, Number(formData.min_balance_tolerance_pct) || 0)) / 100)).toFixed(2)).toLocaleString()} (ผ่อนผัน {Number(formData.min_balance_tolerance_pct) || 0}%)
+                        </p>
+                    )}
                     <div className="flex bg-muted/30 rounded-lg p-1 border mt-2">
                         <button
                             type="button"
