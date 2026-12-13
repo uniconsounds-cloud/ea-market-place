@@ -476,8 +476,11 @@ export default function RippleSciFiDashboard({
     const unitMult = eaState?.currency === 'USC' ? 100 : 1;
     const dispMinCap = minBalanceInfo.min * unitMult;
     const accMinCap = minBalanceInfo.acc * unitMult;
-    const isBelowRecommended = Boolean(eaState && dispMinCap > 0 && effectiveCapital > 0 && effectiveCapital < dispMinCap);
+    const nearStopCap = accMinCap > 0 ? accMinCap * 1.1 : 0;
     const isBelowAcceptable = Boolean(eaState && accMinCap > 0 && effectiveCapital > 0 && effectiveCapital < accMinCap);
+    const isNearAcceptable = Boolean(eaState && nearStopCap > 0 && effectiveCapital >= accMinCap && effectiveCapital <= nearStopCap);
+    const isBelowRecommended = Boolean(eaState && dispMinCap > 0 && effectiveCapital > 0 && effectiveCapital < dispMinCap);
+    const showCapitalBadge = isBelowAcceptable || isNearAcceptable || isBelowRecommended;
 
     const secAngle = clockNow.getSeconds() * 6;
     const minAngle = clockNow.getMinutes() * 6 + clockNow.getSeconds() * 0.1;
@@ -620,21 +623,25 @@ export default function RippleSciFiDashboard({
                             </div>
                         )}
                         <div className="flex items-center gap-1.5 shrink-0">
-                            {isBelowRecommended && (
+                            {showCapitalBadge && (
                                 <span
                                     title={
                                         isBelowAcceptable
                                             ? `ทุนต่ำกว่าเกณฑ์ที่ระบบยอมรับได้ (${accMinCap.toLocaleString()} ${eaState?.currency || 'USD'}) — กรุณาเติมทุนเพื่อให้ EA ทำงานต่อ`
+                                            : isNearAcceptable
+                                            ? `ทุนกำลังเข้าใกล้เกณฑ์หยุดทำงาน (${accMinCap.toLocaleString()} ${eaState?.currency || 'USD'}) — แนะนำเติมทุนล่วงหน้า`
                                             : `ทุนต่ำกว่าเกณฑ์แนะนำ (${dispMinCap.toLocaleString()} ${eaState?.currency || 'USD'}) แต่ยังอยู่ในช่วงผ่อนผันถึง ${accMinCap.toLocaleString()} ${eaState?.currency || 'USD'} (-${minBalanceInfo.tolPct}%)`
                                     }
                                     className={cn(
                                         'rounded px-1.5 py-0.5 text-[10px] font-bold border',
                                         isBelowAcceptable
                                             ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse'
+                                            : isNearAcceptable
+                                            ? 'bg-orange-500/20 border-orange-500/50 text-orange-300 animate-pulse'
                                             : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                                     )}
                                 >
-                                    {isBelowAcceptable ? 'ทุนต่ำกว่าเกณฑ์หยุด' : 'ทุนต่ำกว่าเกณฑ์'}
+                                    {isBelowAcceptable ? 'ทุนต่ำกว่าเกณฑ์หยุด' : isNearAcceptable ? 'ใกล้ถึงเกณฑ์หยุด' : 'ทุนต่ำกว่าเกณฑ์'}
                                 </span>
                             )}
                             {isMarketOpenNow ? (

@@ -1250,23 +1250,31 @@ function SmartEACockpitContent() {
                                         const mult = cur === 'USC' ? 100 : 1;
                                         const dispMin = minBalanceInfo.min * mult;
                                         const accMin = minBalanceInfo.acc * mult;
-                                        if (!eaState || dispMin <= 0 || effCap <= 0 || effCap >= dispMin) return null;
+                                        const nearStop = accMin > 0 ? accMin * 1.1 : 0;
+                                        if (!eaState || effCap <= 0 || (dispMin <= 0 && accMin <= 0)) return null;
                                         const isStop = accMin > 0 && effCap < accMin;
+                                        const isNear = nearStop > 0 && effCap >= accMin && effCap <= nearStop;
+                                        const isBelow = dispMin > 0 && effCap < dispMin;
+                                        if (!isStop && !isNear && !isBelow) return null;
                                         return (
                                             <span
                                                 title={
                                                     isStop
                                                         ? `ทุนต่ำกว่าเกณฑ์ที่ระบบยอมรับได้ (${accMin.toLocaleString()} ${cur})`
+                                                        : isNear
+                                                        ? `ทุนกำลังเข้าใกล้เกณฑ์หยุดทำงาน (${accMin.toLocaleString()} ${cur}) — แนะนำเติมทุนล่วงหน้า`
                                                         : `ทุนต่ำกว่าเกณฑ์แนะนำ (${dispMin.toLocaleString()} ${cur}) แต่ยังอยู่ในช่วงผ่อนผันถึง ${accMin.toLocaleString()} ${cur}`
                                                 }
                                                 className={cn(
                                                     'rounded px-1.5 py-0.5 text-[10px] font-bold border',
                                                     isStop
                                                         ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse'
+                                                        : isNear
+                                                        ? 'bg-orange-500/20 border-orange-500/50 text-orange-300 animate-pulse'
                                                         : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                                                 )}
                                             >
-                                                {isStop ? 'ทุนต่ำกว่าเกณฑ์หยุด' : 'ทุนต่ำกว่าเกณฑ์'}
+                                                {isStop ? 'ทุนต่ำกว่าเกณฑ์หยุด' : isNear ? 'ใกล้ถึงเกณฑ์หยุด' : 'ทุนต่ำกว่าเกณฑ์'}
                                             </span>
                                         );
                                     })()}
