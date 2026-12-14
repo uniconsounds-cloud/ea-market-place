@@ -64,7 +64,7 @@ export async function GET(req: Request) {
             success: true,
             port_number: port,
             is_online: isOnline,
-            latest_version: productRow?.version || '1.07',
+            latest_version: productRow?.version || '1.08',
             download_url: productRow?.file_url || null,
             min_balance: minBal,
             min_balance_tolerance_pct: tolPct,

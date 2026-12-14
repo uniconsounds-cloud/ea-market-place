@@ -147,7 +147,7 @@ export default function RippleSciFiDashboard({
         eaStateRef.current = eaState;
     }, [eaState]);
     const [lastCmd, setLastCmd] = useState<any>(null);
-    const [latestVersion, setLatestVersion] = useState<string>('1.07');
+    const [latestVersion, setLatestVersion] = useState<string>('1.08');
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
     const [minBalanceInfo, setMinBalanceInfo] = useState<{ min: number; acc: number; tolPct: number }>({ min: 0, acc: 0, tolPct: 25 });
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
@@ -1062,7 +1062,7 @@ export default function RippleSciFiDashboard({
                             <div className="flex items-center justify-between text-xs">
                                 <span className="text-cyan-300 font-bold flex items-center gap-1.5">
                                     <ShieldAlert className="w-4 h-4 text-cyan-400" />
-                                    PROTECTION &amp; RECOVERY HUD (v1.07 Fixed-$)
+                                    PROTECTION &amp; RECOVERY HUD (v1.08 Hybrid)
                                 </span>
                                 <span className="text-[11px] text-emerald-300">
                                     ProfitBank: {(eaState?.profit_bank ?? 0).toFixed(2)}
@@ -1163,10 +1163,13 @@ export default function RippleSciFiDashboard({
                             <div className="h-20 flex items-end gap-1">
                                 {Array.from({ length: maxLegs }).map((_, idx) => {
                                     const item = legsArr[idx];
+                                    const cumOrders = legsArr
+                                        .slice(0, idx + 1)
+                                        .reduce((acc, cur) => acc + (cur?.orders || 0), 0);
                                     const cumProfit = legsArr
                                         .slice(0, idx + 1)
                                         .reduce((acc, cur) => acc + (cur?.profit || 0), 0);
-                                    const active = item && item.orders > 0;
+                                    const active = cumOrders > 0;
                                     const hPct = !active
                                         ? 12
                                         : Math.min(100, Math.max(20, Math.abs(cumProfit) * 2.5));
@@ -1179,7 +1182,7 @@ export default function RippleSciFiDashboard({
                                         <div
                                             key={idx}
                                             className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
-                                            title={`Leg ${idx + 1}: ${item?.orders || 0} ord, Cum ${cumProfit.toFixed(2)}`}
+                                            title={`Set 1-${idx + 1}: ${cumOrders} ord (Leg ${idx + 1}: ${item?.orders || 0}), Cum ${cumProfit.toFixed(2)}`}
                                         >
                                             <div
                                                 className={`w-full rounded-t transition-all duration-300 ${barCls}`}
