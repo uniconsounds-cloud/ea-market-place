@@ -326,6 +326,9 @@ export default function RippleSciFiDashboard({
                                 ? '#ff3b6b'
                                 : 'rgba(255, 59, 107, 0.78)'
                             : 'rgba(255, 59, 107, 0.14)';
+                    } else if (isFilled) {
+                        // Mixed BUY+SELL leg after partial close / compaction
+                        stroke = isActive ? '#fbbf24' : 'rgba(245, 158, 11, 0.82)';
                     }
 
                     ctx.save();
