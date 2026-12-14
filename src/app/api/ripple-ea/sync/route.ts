@@ -64,6 +64,19 @@ export async function POST(req: Request) {
         const hasActiveViewer = lastViewedMs > 0 && (Date.now() - lastViewedMs) < 60000;
         const adaptiveInterval = hasActiveViewer ? 15 : 60;
 
+        const maxLegsCount = Number(body.max_legs || 16);
+        const sparseLegs = Array.isArray(body.legs) ? body.legs : [];
+        const legMap = new Map<number, any>();
+        for (const item of sparseLegs) {
+            if (item && typeof item.leg === 'number') {
+                legMap.set(item.leg, item);
+            }
+        }
+        const normalizedLegs = Array.from({ length: maxLegsCount + 1 }, (_, i) => {
+            const lg = i + 1;
+            return legMap.get(lg) || { leg: lg, side: 'NONE', orders: 0, profit: 0 };
+        });
+
         const statePayload = {
             ea_type: 'ripple',
             port_number: port,
@@ -101,7 +114,7 @@ export async function POST(req: Request) {
             paused: Boolean(body.paused),
             last_ack_seq: Number(body.last_ack_seq || 0),
             sync_interval_sec: Number(body.sync_interval_sec || adaptiveInterval),
-            legs: Array.isArray(body.legs) ? body.legs : [],
+            legs: normalizedLegs,
             round_history: mergedRoundHistory,
             active_config: body.active_config || {},
             last_ping: nowIso,
