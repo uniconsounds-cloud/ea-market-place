@@ -33,14 +33,29 @@ export async function POST(req: Request) {
                 .maybeSingle(),
         ]);
 
-        let existingRoundHistory: unknown = null;
-        if ((!Array.isArray(body.round_history) || body.round_history.length === 0) && existingStateRow?.system_code) {
+        let existingRoundHistory: Array<{ time?: string; trades?: number; pnl?: number; type?: string }> = [];
+        if (existingStateRow?.system_code) {
             try {
                 const prev = JSON.parse(existingStateRow.system_code);
                 if (Array.isArray(prev?.round_history)) {
                     existingRoundHistory = prev.round_history;
                 }
             } catch {}
+        }
+        const incomingRounds: Array<{ time?: string; trades?: number; pnl?: number; type?: string }> =
+            Array.isArray(body.round_history) ? body.round_history : [];
+        let mergedRoundHistory = existingRoundHistory;
+        if (incomingRounds.length > 0) {
+            const seen = new Set(
+                existingRoundHistory.map((r) => `${r?.time ?? ''}|${r?.trades ?? ''}|${Number(r?.pnl ?? 0).toFixed(2)}`)
+            );
+            const added = incomingRounds.filter((r) => {
+                const key = `${r?.time ?? ''}|${r?.trades ?? ''}|${Number(r?.pnl ?? 0).toFixed(2)}`;
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            });
+            mergedRoundHistory = [...existingRoundHistory, ...added].slice(-50);
         }
 
         const lastViewedMs = existingStateRow?.last_viewed_at
@@ -53,7 +68,7 @@ export async function POST(req: Request) {
             ea_type: 'ripple',
             port_number: port,
             ea_name: body.ea_name || 'Smart Ripple',
-            ea_version: body.ea_version || '1.07',
+            ea_version: body.ea_version || '1.08',
             symbol: body.symbol || 'XAUUSD',
             currency: body.currency || 'USD',
             balance: Number(body.balance || 0),
@@ -87,7 +102,7 @@ export async function POST(req: Request) {
             last_ack_seq: Number(body.last_ack_seq || 0),
             sync_interval_sec: Number(body.sync_interval_sec || adaptiveInterval),
             legs: Array.isArray(body.legs) ? body.legs : [],
-            round_history: (Array.isArray(body.round_history) && body.round_history.length > 0) ? body.round_history : (existingRoundHistory ?? []),
+            round_history: mergedRoundHistory,
             active_config: body.active_config || {},
             last_ping: nowIso,
         };
