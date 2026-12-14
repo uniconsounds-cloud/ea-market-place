@@ -142,6 +142,10 @@ export default function RippleSciFiDashboard({
 
     const [isOnline, setIsOnline] = useState(false);
     const [eaState, setEaState] = useState<RippleEAState | null>(null);
+    const eaStateRef = useRef<RippleEAState | null>(null);
+    useEffect(() => {
+        eaStateRef.current = eaState;
+    }, [eaState]);
     const [lastCmd, setLastCmd] = useState<any>(null);
     const [latestVersion, setLatestVersion] = useState<string>('1.07');
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
@@ -281,9 +285,10 @@ export default function RippleSciFiDashboard({
             ctx.fill();
             ctx.restore();
 
-            const maxLegs = Math.min(16, eaState?.max_legs || 16);
-            const legs = eaState?.legs || [];
-            const activeLeg = eaState?.current_leg || 0;
+            const st = eaStateRef.current;
+            const maxLegs = Math.min(16, st?.max_legs || 16);
+            const legs = st?.legs || [];
+            const activeLeg = st?.current_leg || 0;
             const totalSegs = 7;
             const segSpan = (Math.PI * 2) / totalSegs;
             const gap = 0.09;
@@ -300,7 +305,7 @@ export default function RippleSciFiDashboard({
                         : i % 2 === 0
                         ? 1
                         : -1;
-                const speed = eaState?.paused ? 0.001 : isActive ? 0.008 : 0.004;
+                const speed = st?.paused ? 0.001 : isActive ? 0.008 : 0.004;
                 const rotOffset = -Math.PI / 2 + i * 0.14 + tick * speed * dir;
 
                 for (let o = 0; o < totalSegs; o++) {
@@ -389,7 +394,7 @@ export default function RippleSciFiDashboard({
             ctx.fillStyle = 'rgba(7, 14, 30, 0.92)';
             ctx.fill();
             ctx.strokeStyle =
-                (eaState?.total_profit || 0) >= 0
+                (st?.total_profit || 0) >= 0
                     ? 'rgba(0, 255, 157, 0.5)'
                     : 'rgba(255, 59, 107, 0.5)';
             ctx.lineWidth = 2;
@@ -400,7 +405,7 @@ export default function RippleSciFiDashboard({
 
         animId = requestAnimationFrame(render);
         return () => cancelAnimationFrame(animId);
-    }, [eaState]);
+    }, []);
 
     const sendCommand = async (payload: Record<string, any>, successMsg: string) => {
         setSaving(true);
@@ -802,7 +807,7 @@ export default function RippleSciFiDashboard({
                             >
                                 <span>ปิดฝั่ง BUY ({eaState?.open_buy ?? 0})</span>
                                 <span className={buyP >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                                    {buyP >= 0 ? '+' : '-'}${Math.abs(buyP).toFixed(2)}
+                                    {buyP >= 0 ? '+' : '-'}{Math.abs(buyP).toFixed(2)}
                                 </span>
                             </Button>
 
@@ -814,7 +819,7 @@ export default function RippleSciFiDashboard({
                             >
                                 <span>ปิดฝั่ง SELL ({eaState?.open_sell ?? 0})</span>
                                 <span className={sellP >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                                    {sellP >= 0 ? '+' : '-'}${Math.abs(sellP).toFixed(2)}
+                                    {sellP >= 0 ? '+' : '-'}{Math.abs(sellP).toFixed(2)}
                                 </span>
                             </Button>
 
@@ -829,7 +834,7 @@ export default function RippleSciFiDashboard({
                                     <span>ปิดทั้งหมด ({eaState?.open_pos ?? 0})</span>
                                 </span>
                                 <span>
-                                    {totalP >= 0 ? '+' : '-'}${Math.abs(totalP).toFixed(2)}
+                                    {totalP >= 0 ? '+' : '-'}{Math.abs(totalP).toFixed(2)}
                                 </span>
                             </Button>
                         </div>
@@ -907,7 +912,7 @@ export default function RippleSciFiDashboard({
                                 <ShieldAlert className="w-4 h-4" /> RESCUE LEG &amp; FIXED-$ SMART TRIM
                             </span>
                             <span className="text-[10px] text-emerald-300">
-                                ProfitBank: ${(eaState?.profit_bank ?? 0).toFixed(2)}
+                                ProfitBank: {(eaState?.profit_bank ?? 0).toFixed(2)}
                             </span>
                         </div>
 
@@ -989,7 +994,7 @@ export default function RippleSciFiDashboard({
                                         totalP >= 0 ? 'text-emerald-300' : 'text-rose-400'
                                     }`}
                                 >
-                                    {totalP >= 0 ? '+' : '-'}${Math.abs(totalP).toFixed(2)}
+                                    {totalP >= 0 ? '+' : '-'}{Math.abs(totalP).toFixed(2)}
                                 </div>
                                 <span className="text-[10px] font-mono text-slate-400 mt-0.5">
                                     Ord {eaState?.active_leg_orders ?? 0}/7
@@ -1026,7 +1031,7 @@ export default function RippleSciFiDashboard({
                                     buyP >= 0 ? 'text-emerald-400' : 'text-rose-400'
                                 }`}
                             >
-                                {buyP >= 0 ? '+' : '-'}${Math.abs(buyP).toFixed(2)}
+                                {buyP >= 0 ? '+' : '-'}{Math.abs(buyP).toFixed(2)}
                             </div>
                         </div>
                         <div className="rounded-xl border border-rose-500/25 bg-[#081226] p-3">
@@ -1036,7 +1041,7 @@ export default function RippleSciFiDashboard({
                                     sellP >= 0 ? 'text-emerald-400' : 'text-rose-400'
                                 }`}
                             >
-                                {sellP >= 0 ? '+' : '-'}${Math.abs(sellP).toFixed(2)}
+                                {sellP >= 0 ? '+' : '-'}{Math.abs(sellP).toFixed(2)}
                             </div>
                         </div>
                         <div className="rounded-xl border border-cyan-500/25 bg-[#081226] p-3">
@@ -1046,7 +1051,7 @@ export default function RippleSciFiDashboard({
                                     totalP >= 0 ? 'text-emerald-400' : 'text-rose-400'
                                 }`}
                             >
-                                {totalP >= 0 ? '+' : '-'}${Math.abs(totalP).toFixed(2)}
+                                {totalP >= 0 ? '+' : '-'}{Math.abs(totalP).toFixed(2)}
                             </div>
                         </div>
                     </div>
@@ -1060,7 +1065,7 @@ export default function RippleSciFiDashboard({
                                     PROTECTION &amp; RECOVERY HUD (v1.07 Fixed-$)
                                 </span>
                                 <span className="text-[11px] text-emerald-300">
-                                    ProfitBank: ${(eaState?.profit_bank ?? 0).toFixed(2)}
+                                    ProfitBank: {(eaState?.profit_bank ?? 0).toFixed(2)}
                                 </span>
                             </div>
 
@@ -1079,7 +1084,7 @@ export default function RippleSciFiDashboard({
                                         {eaState?.early_signals ?? 0}/4)
                                     </span>
                                     <span className="text-slate-400">
-                                        -${curLoss.toFixed(0)} / -${earlyTarget}
+                                        -{curLoss.toFixed(0)} / -{earlyTarget}
                                     </span>
                                 </div>
                                 <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
@@ -1127,7 +1132,7 @@ export default function RippleSciFiDashboard({
                                             Emerg Trim: {eaState?.emerg_active ? 'ACTIVE' : 'READY'}
                                         </span>
                                         <span className="text-slate-400">
-                                            -${curLoss.toFixed(0)} / -${emergTarget}
+                                            -{curLoss.toFixed(0)} / -{emergTarget}
                                         </span>
                                     </div>
                                     <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1.5">
@@ -1142,7 +1147,7 @@ export default function RippleSciFiDashboard({
                                 <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2.5 flex items-center justify-between">
                                     <span className="text-slate-300">Rescue Drain / Streak</span>
                                     <span className="text-amber-300 font-bold">
-                                        -${(eaState?.rescue_drain_usd ?? 0).toFixed(2)} ({eaState?.rescue_sl_streak ?? 0}x)
+                                        -{(eaState?.rescue_drain_usd ?? 0).toFixed(2)} ({eaState?.rescue_sl_streak ?? 0}x)
                                     </span>
                                 </div>
                             </div>
@@ -1174,7 +1179,7 @@ export default function RippleSciFiDashboard({
                                         <div
                                             key={idx}
                                             className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
-                                            title={`Leg ${idx + 1}: ${item?.orders || 0} ord, Cum $${cumProfit.toFixed(2)}`}
+                                            title={`Leg ${idx + 1}: ${item?.orders || 0} ord, Cum ${cumProfit.toFixed(2)}`}
                                         >
                                             <div
                                                 className={`w-full rounded-t transition-all duration-300 ${barCls}`}
@@ -1237,7 +1242,7 @@ export default function RippleSciFiDashboard({
                                         : totalP;
                                 return (
                                     <strong className={targetP >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                                        {targetP >= 0 ? '+' : '-'}${Math.abs(targetP).toFixed(2)} ({eaState?.currency || 'USD'})
+                                        {targetP >= 0 ? '+' : '-'}{Math.abs(targetP).toFixed(2)} ({eaState?.currency || 'USD'})
                                     </strong>
                                 );
                             })()}
@@ -1245,13 +1250,13 @@ export default function RippleSciFiDashboard({
                         <div className="flex justify-between border-t border-slate-800 pt-1.5">
                             <span className="text-slate-400">ขาปัจจุบัน / ProfitBank:</span>
                             <strong className="text-cyan-300">
-                                Leg {eaState?.current_leg ?? 0}/{maxLegs} • ${(eaState?.profit_bank ?? 0).toFixed(2)}
+                                Leg {eaState?.current_leg ?? 0}/{maxLegs} • {(eaState?.profit_bank ?? 0).toFixed(2)}
                             </strong>
                         </div>
                         <div className="flex justify-between">
                             <span className="text-slate-400">Balance / Equity:</span>
                             <span className="text-slate-200">
-                                ${balanceVal.toLocaleString('en-US', { minimumFractionDigits: 2 })} / ${equityVal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                                {balanceVal.toLocaleString('en-US', { minimumFractionDigits: 2 })} / {equityVal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                             </span>
                         </div>
                     </div>
