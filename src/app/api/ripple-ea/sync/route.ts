@@ -42,15 +42,18 @@ export async function POST(req: Request) {
                 }
             } catch {}
         }
-        const incomingRounds: Array<{ time?: string; trades?: number; pnl?: number; type?: string }> =
-            Array.isArray(body.round_history) ? body.round_history : [];
+        const getRoundKey = (r: any): string => {
+            if (Array.isArray(r)) {
+                return `${r[0] ?? ''}|${r[1] ?? ''}|${Number(r[2] ?? 0).toFixed(2)}|${r[4] ?? ''}`;
+            }
+            return `${r?.time ?? ''}|${r?.trades ?? ''}|${Number(r?.pnl ?? 0).toFixed(2)}`;
+        };
+        const incomingRounds: any[] = Array.isArray(body.round_history) ? body.round_history : [];
         let mergedRoundHistory = existingRoundHistory;
         if (incomingRounds.length > 0) {
-            const seen = new Set(
-                existingRoundHistory.map((r) => `${r?.time ?? ''}|${r?.trades ?? ''}|${Number(r?.pnl ?? 0).toFixed(2)}`)
-            );
+            const seen = new Set(existingRoundHistory.map(getRoundKey));
             const added = incomingRounds.filter((r) => {
-                const key = `${r?.time ?? ''}|${r?.trades ?? ''}|${Number(r?.pnl ?? 0).toFixed(2)}`;
+                const key = getRoundKey(r);
                 if (seen.has(key)) return false;
                 seen.add(key);
                 return true;
