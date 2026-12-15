@@ -101,7 +101,7 @@ export async function POST(req: Request) {
             paused: false,
             lot_size: 0.01,
             total_distance_pts: 350.0,
-            spacing_mode: 0,
+            spacing_mode: 2,
             profit_start: 20.0,
             profit_lock_start: 10.0,
             profit_trail_step: 2.0,
@@ -110,7 +110,7 @@ export async function POST(req: Request) {
             close_by_leg_sets: true,
             rescue_sl_usd: 15.0,
             rescue_timeout_min: 180,
-            trim_gate_mode: 0,
+            trim_gate_mode: 2,
             early_start_usd: 2000.0,
             early_stop_usd: 1400.0,
             emerg_start_usd: 4000.0,
@@ -121,6 +121,12 @@ export async function POST(req: Request) {
         if (existingRow?.system_code) {
             try { prevCmd = { ...prevCmd, ...JSON.parse(existingRow.system_code) }; } catch {}
         }
+
+        const posNum = (v: unknown, fallback: unknown, minVal: number) => {
+            const raw = v !== undefined ? Number(v) : Number(fallback);
+            if (!Number.isFinite(raw)) return Math.max(minVal, Math.abs(Number(fallback) || minVal));
+            return Math.max(minVal, Math.abs(raw));
+        };
 
         const nextSeq = Number(prevCmd.command_seq || 0) + 1;
         const action = String(body.action || '');
@@ -133,22 +139,22 @@ export async function POST(req: Request) {
             ...prevCmd,
             command_seq: nextSeq,
             paused: nextPaused,
-            lot_size: body.lot_size !== undefined ? Number(body.lot_size) : prevCmd.lot_size,
-            total_distance_pts: body.total_distance_pts !== undefined ? Number(body.total_distance_pts) : prevCmd.total_distance_pts,
+            lot_size: posNum(body.lot_size, prevCmd.lot_size, 0.01),
+            total_distance_pts: posNum(body.total_distance_pts, prevCmd.total_distance_pts, 50),
             spacing_mode: body.spacing_mode !== undefined ? Number(body.spacing_mode) : prevCmd.spacing_mode,
-            profit_start: body.profit_start !== undefined ? Number(body.profit_start) : prevCmd.profit_start,
-            profit_lock_start: body.profit_lock_start !== undefined ? Number(body.profit_lock_start) : prevCmd.profit_lock_start,
-            profit_trail_step: body.profit_trail_step !== undefined ? Number(body.profit_trail_step) : prevCmd.profit_trail_step,
+            profit_start: posNum(body.profit_start, prevCmd.profit_start, 1),
+            profit_lock_start: posNum(body.profit_lock_start, prevCmd.profit_lock_start, 0),
+            profit_trail_step: posNum(body.profit_trail_step, prevCmd.profit_trail_step, 0.1),
             close_by_side: body.close_by_side !== undefined ? Boolean(body.close_by_side) : prevCmd.close_by_side,
             close_by_basket: body.close_by_basket !== undefined ? Boolean(body.close_by_basket) : prevCmd.close_by_basket,
             close_by_leg_sets: body.close_by_leg_sets !== undefined ? Boolean(body.close_by_leg_sets) : prevCmd.close_by_leg_sets,
-            rescue_sl_usd: body.rescue_sl_usd !== undefined ? Number(body.rescue_sl_usd) : prevCmd.rescue_sl_usd,
-            rescue_timeout_min: body.rescue_timeout_min !== undefined ? Number(body.rescue_timeout_min) : prevCmd.rescue_timeout_min,
+            rescue_sl_usd: posNum(body.rescue_sl_usd, prevCmd.rescue_sl_usd, 1),
+            rescue_timeout_min: Math.round(posNum(body.rescue_timeout_min, prevCmd.rescue_timeout_min, 5)),
             trim_gate_mode: body.trim_gate_mode !== undefined ? Number(body.trim_gate_mode) : prevCmd.trim_gate_mode,
-            early_start_usd: body.early_start_usd !== undefined ? Number(body.early_start_usd) : prevCmd.early_start_usd,
-            early_stop_usd: body.early_stop_usd !== undefined ? Number(body.early_stop_usd) : prevCmd.early_stop_usd,
-            emerg_start_usd: body.emerg_start_usd !== undefined ? Number(body.emerg_start_usd) : prevCmd.emerg_start_usd,
-            emerg_stop_usd: body.emerg_stop_usd !== undefined ? Number(body.emerg_stop_usd) : prevCmd.emerg_stop_usd,
+            early_start_usd: posNum(body.early_start_usd, prevCmd.early_start_usd, 100),
+            early_stop_usd: posNum(body.early_stop_usd, prevCmd.early_stop_usd, 50),
+            emerg_start_usd: posNum(body.emerg_start_usd, prevCmd.emerg_start_usd, 200),
+            emerg_stop_usd: posNum(body.emerg_stop_usd, prevCmd.emerg_stop_usd, 100),
             action,
             updated_at: nowIso,
         };

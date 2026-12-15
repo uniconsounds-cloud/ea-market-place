@@ -230,7 +230,7 @@ export default function RippleSciFiDashboard({
                     if (src.close_by_side !== undefined) setCloseBySide(Boolean(src.close_by_side));
                     if (src.close_by_basket !== undefined) setCloseByBasket(Boolean(src.close_by_basket));
                     if (src.close_by_leg_sets !== undefined) setCloseByLegSets(Boolean(src.close_by_leg_sets));
-                    if (src.rescue_sl_usd !== undefined) setRescueSL(String(src.rescue_sl_usd));
+                    if (src.rescue_sl_usd !== undefined) setRescueSL(String(Math.abs(Number(src.rescue_sl_usd) || 15)));
                     if (src.rescue_timeout_min !== undefined) setRescueTimeout(String(src.rescue_timeout_min));
                     if (src.trim_gate_mode !== undefined) setTrimGateMode(String(src.trim_gate_mode));
                     if (src.early_start_usd !== undefined) setEarlyStartUSD(String(src.early_start_usd));
@@ -436,24 +436,35 @@ export default function RippleSciFiDashboard({
     };
 
     const handleSaveSettings = () => {
+        const safeRescueSL = Math.max(1, Math.abs(Number(rescueSL) || 15));
+        const safeEarlyStart = Math.max(100, Math.abs(Number(earlyStartUSD) || 2000));
+        const safeEarlyStop = Math.max(50, Math.abs(Number(earlyStopUSD) || 1400));
+        const safeEmergStart = Math.max(200, Math.abs(Number(emergStartUSD) || 4000));
+        const safeEmergStop = Math.max(100, Math.abs(Number(emergStopUSD) || 3200));
+        setRescueSL(String(safeRescueSL));
+        setEarlyStartUSD(String(safeEarlyStart));
+        setEarlyStopUSD(String(safeEarlyStop));
+        setEmergStartUSD(String(safeEmergStart));
+        setEmergStopUSD(String(safeEmergStop));
+
         sendCommand(
             {
-                lot_size: Number(lotSize),
-                total_distance_pts: Number(totalDist),
+                lot_size: Math.max(0.01, Math.abs(Number(lotSize) || 0.01)),
+                total_distance_pts: Math.max(50, Math.abs(Number(totalDist) || 350)),
                 spacing_mode: Number(spacingMode),
-                profit_start: Number(profitStart),
-                profit_lock_start: Number(profitLock),
-                profit_trail_step: Number(profitTrail),
+                profit_start: Math.max(1, Math.abs(Number(profitStart) || 20)),
+                profit_lock_start: Math.max(0, Math.abs(Number(profitLock) || 10)),
+                profit_trail_step: Math.max(0.1, Math.abs(Number(profitTrail) || 2)),
                 close_by_side: closeBySide,
                 close_by_basket: closeByBasket,
                 close_by_leg_sets: closeByLegSets,
-                rescue_sl_usd: Number(rescueSL),
-                rescue_timeout_min: Number(rescueTimeout),
+                rescue_sl_usd: safeRescueSL,
+                rescue_timeout_min: Math.max(5, Math.round(Math.abs(Number(rescueTimeout) || 180))),
                 trim_gate_mode: Number(trimGateMode),
-                early_start_usd: Number(earlyStartUSD),
-                early_stop_usd: Number(earlyStopUSD),
-                emerg_start_usd: Number(emergStartUSD),
-                emerg_stop_usd: Number(emergStopUSD),
+                early_start_usd: safeEarlyStart,
+                early_stop_usd: safeEarlyStop,
+                emerg_start_usd: safeEmergStart,
+                emerg_stop_usd: safeEmergStop,
                 action: '',
             },
             'บันทึกค่า Ripple EA ส่งไปยัง MT5 แล้ว (รอ EA ยืนยันรอบถัดไป)'
@@ -923,8 +934,8 @@ export default function RippleSciFiDashboard({
 
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
                             <div>
-                                <Label className="text-[11px] text-slate-400">Rescue SL ($)</Label>
-                                <Input type="number" value={rescueSL} onChange={(e) => setRescueSL(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                <Label className="text-[11px] text-slate-400">Rescue SL (ค่าบวก)</Label>
+                                <Input type="number" min="1" value={rescueSL} onChange={(e) => setRescueSL(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
                             </div>
                             <div>
                                 <Label className="text-[11px] text-slate-400">Rescue Timeout (min)</Label>
