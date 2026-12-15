@@ -36,7 +36,7 @@ import {
 
 export interface RippleLegItem {
     leg: number;
-    side: 'BUY' | 'SELL' | 'NONE';
+    side: 'BUY' | 'SELL' | 'MIXED' | 'NONE';
     orders: number;
     profit: number;
 }
@@ -155,6 +155,8 @@ export default function RippleSciFiDashboard({
     const [confirmAction, setConfirmAction] = useState<'CLOSE_BUY' | 'CLOSE_SELL' | 'CLOSE_ALL' | null>(null);
     const [saving, setSaving] = useState(false);
     const [formInit, setFormInit] = useState(false);
+    const [legViewMode, setLegViewMode] = useState<'chart' | 'table'>('chart');
+    const [hoveredLeg, setHoveredLeg] = useState<number | null>(null);
     const toggleDrawer = (d: 'control' | 'setting' | 'rescue') =>
         setActiveDrawer((prev) => (prev === d ? null : d));
 
@@ -1157,49 +1159,340 @@ export default function RippleSciFiDashboard({
                         </CardContent>
                     </Card>
 
-                    {/* 16-Leg Cumulative Equalizer */}
-                    <Card className="border-cyan-500/25 bg-[#070d1c]/95 text-slate-100">
-                        <CardContent className="p-3.5">
-                            <div className="text-xs font-mono text-slate-400 mb-2">
-                                CUMULATIVE LEG SETS (1–{maxLegs})
-                            </div>
-                            <div className="h-20 flex items-end gap-1">
-                                {Array.from({ length: maxLegs }).map((_, idx) => {
-                                    const item = legsArr[idx];
-                                    const cumOrders = legsArr
-                                        .slice(0, idx + 1)
-                                        .reduce((acc, cur) => acc + (cur?.orders || 0), 0);
-                                    const cumProfit = legsArr
-                                        .slice(0, idx + 1)
-                                        .reduce((acc, cur) => acc + (cur?.profit || 0), 0);
-                                    const active = cumOrders > 0;
-                                    const hPct = !active
-                                        ? 12
-                                        : Math.min(100, Math.max(20, Math.abs(cumProfit) * 2.5));
-                                    const barCls = !active
-                                        ? 'bg-slate-800'
-                                        : cumProfit >= 0
-                                        ? 'bg-emerald-400/80'
-                                        : 'bg-rose-400/80';
-                                    return (
-                                        <div
-                                            key={idx}
-                                            className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
-                                            title={`Set 1-${idx + 1}: ${cumOrders} ord (Leg ${idx + 1}: ${item?.orders || 0}), Cum ${cumProfit.toFixed(2)}`}
-                                        >
-                                            <div
-                                                className={`w-full rounded-t transition-all duration-300 ${barCls}`}
-                                                style={{ height: `${hPct}%` }}
-                                            />
-                                            <span className="text-[9px] text-slate-500 font-mono">
-                                                {idx + 1}
+                    {/* 16-Leg Cumulative Equalizer (Mode A: Bar + Cum Curve, Mode B: Compact EA Table) */}
+                    {(() => {
+                        const clampedLegs = Math.min(16, Math.max(1, maxLegs));
+                        const legByNum = new Map<number, RippleLegItem>();
+                        legsArr.forEach((l) => {
+                            if (l && l.leg >= 1 && l.leg <= clampedLegs) {
+                                legByNum.set(l.leg, l);
+                            }
+                        });
+
+                        let runOrd = 0;
+                        let runPnl = 0;
+                        const legRows = Array.from({ length: clampedLegs }, (_, idx) => {
+                            const legNum = idx + 1;
+                            const item = legByNum.get(legNum);
+                            const ord = item?.orders || 0;
+                            const legPnl = item?.profit || 0;
+                            const rawSide = item?.side || 'NONE';
+                            const sideTag =
+                                ord === 0
+                                    ? 'L'
+                                    : rawSide === 'BUY'
+                                    ? 'B'
+                                    : rawSide === 'SELL'
+                                    ? 'S'
+                                    : 'M';
+                            runOrd += ord;
+                            runPnl += legPnl;
+                            return {
+                                leg: legNum,
+                                sideTag,
+                                ord,
+                                cumOrd: runOrd,
+                                legPnl,
+                                setPnl: runPnl,
+                            };
+                        });
+
+                        const maxAbsLeg = Math.max(10, ...legRows.map((r) => Math.abs(r.legPnl)));
+                        const maxAbsSet = Math.max(20, ...legRows.map((r) => Math.abs(r.setPnl)));
+                        const activeReadoutRow =
+                            legRows.find((r) => r.leg === hoveredLeg) ||
+                            legRows.find((r) => r.leg === (eaState?.current_leg || 1)) ||
+                            legRows[0];
+
+                        const getPalette = (r: (typeof legRows)[number]) => {
+                            if (r.ord === 0) {
+                                return { bar: '#1e293b', hex: '#64748b', textCls: 'text-slate-500' };
+                            }
+                            if (r.legPnl > 0) {
+                                return { bar: '#10b981', hex: '#34d399', textCls: 'text-emerald-300' };
+                            }
+                            if (r.sideTag === 'S') {
+                                return { bar: '#e11d48', hex: '#fb7185', textCls: 'text-rose-300' };
+                            }
+                            if (r.sideTag === 'B') {
+                                return { bar: '#0891b2', hex: '#22d3ee', textCls: 'text-cyan-300' };
+                            }
+                            return { bar: '#d97706', hex: '#fbbf24', textCls: 'text-amber-300' };
+                        };
+
+                        const fmtSigned = (n: number) => {
+                            const rounded = Math.round(n);
+                            return rounded > 0 ? `+${rounded}` : `${rounded}`;
+                        };
+
+                        const totalRow = legRows[legRows.length - 1];
+                        const svgW = 720;
+                        const svgH = 128;
+                        const barTop = 18;
+                        const barH = 72;
+                        const colW = svgW / clampedLegs;
+                        const pts: string[] = [];
+
+                        legRows.forEach((r, idx) => {
+                            const cx = idx * colW + colW / 2;
+                            const normSet = Math.abs(r.setPnl) / maxAbsSet;
+                            const py =
+                                r.setPnl >= 0
+                                    ? barTop + 6
+                                    : barTop + 8 + Math.round(normSet * (barH - 12));
+                            pts.push(`${cx.toFixed(1)},${py.toFixed(1)}`);
+                        });
+
+                        const half = Math.ceil(clampedLegs / 2);
+                        const leftRows = legRows.slice(0, half);
+                        const rightRows = legRows.slice(half);
+
+                        return (
+                            <Card className="border-cyan-500/25 bg-[#070d1c]/95 text-slate-100">
+                                <CardContent className="p-3.5 space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs font-mono text-slate-300 font-semibold">
+                                                CUMULATIVE LEG SETS (1–{clampedLegs})
+                                            </span>
+                                            <span
+                                                className={cn(
+                                                    'text-[11px] font-mono px-1.5 py-0.5 rounded border',
+                                                    totalRow.setPnl >= 0
+                                                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                                        : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                                )}
+                                            >
+                                                {totalRow.cumOrd} Ord · Set {totalRow.setPnl >= 0 ? `+$${totalRow.setPnl.toFixed(0)}` : `-$${Math.abs(totalRow.setPnl).toFixed(0)}`}
                                             </span>
                                         </div>
-                                    );
-                                })}
-                            </div>
-                        </CardContent>
-                    </Card>
+
+                                        <div className="flex items-center gap-1.5">
+                                            {activeReadoutRow && (
+                                                <span className="text-[11px] font-mono text-cyan-300 bg-cyan-950/40 border border-cyan-500/30 px-2 py-0.5 rounded tabular-nums">
+                                                    {activeReadoutRow.sideTag}
+                                                    {String(activeReadoutRow.leg).padStart(2, '0')} [{activeReadoutRow.ord}|{activeReadoutRow.cumOrd}] Leg {fmtSigned(activeReadoutRow.legPnl)} | Set {fmtSigned(activeReadoutRow.setPnl)}
+                                                </span>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setLegViewMode((m) => (m === 'chart' ? 'table' : 'chart'))
+                                                }
+                                                className="text-[11px] font-mono px-2 py-0.5 rounded border border-cyan-500/40 bg-slate-900/90 text-cyan-300 hover:bg-cyan-500/15 transition cursor-pointer"
+                                                title="สลับรูปแบบการแสดงผล (กราฟ / ตารางรายขา)"
+                                            >
+                                                {legViewMode === 'chart' ? 'แบบ A: กราฟ ⇄' : 'แบบ B: ตาราง ⇄'}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {legViewMode === 'chart' ? (
+                                        <div className="space-y-1.5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+                                                <div className="flex flex-wrap items-center gap-2.5">
+                                                    <span className="flex items-center gap-1">
+                                                        <span className="w-2 h-2 rounded-xs bg-rose-500 inline-block" /> S
+                                                    </span>
+                                                    <span className="flex items-center gap-1">
+                                                        <span className="w-2 h-2 rounded-xs bg-cyan-400 inline-block" /> B
+                                                    </span>
+                                                    <span className="flex items-center gap-1">
+                                                        <span className="w-2 h-2 rounded-xs bg-amber-400 inline-block" /> M
+                                                    </span>
+                                                    <span className="flex items-center gap-1">
+                                                        <span className="w-2 h-2 rounded-xs bg-emerald-400 inline-block" /> +Profit
+                                                    </span>
+                                                    <span className="flex items-center gap-1">
+                                                        <span className="w-3 h-0.5 bg-sky-300 inline-block" /> Cum Set
+                                                    </span>
+                                                </div>
+                                                <span className="text-slate-500">บน = Ord | ล่าง = Leg PnL</span>
+                                            </div>
+
+                                            <div className="w-full overflow-x-auto">
+                                                <svg
+                                                    viewBox={`0 0 ${svgW} ${svgH}`}
+                                                    className="w-full min-w-[520px] h-auto select-none"
+                                                    onMouseLeave={() => setHoveredLeg(null)}
+                                                >
+                                                    {legRows.map((r, idx) => {
+                                                        const cx = idx * colW + colW / 2;
+                                                        const barW = colW - 8;
+                                                        const x = idx * colW + 4;
+                                                        const pal = getPalette(r);
+                                                        const h =
+                                                            r.ord === 0
+                                                                ? 4
+                                                                : Math.max(
+                                                                      10,
+                                                                      Math.round(
+                                                                          (Math.abs(r.legPnl) / maxAbsLeg) * barH
+                                                                      )
+                                                                  );
+                                                        const y = barTop + (barH - h);
+                                                        const pad = String(r.leg).padStart(2, '0');
+                                                        const isHov = hoveredLeg === r.leg;
+
+                                                        return (
+                                                            <g
+                                                                key={r.leg}
+                                                                className="cursor-pointer"
+                                                                onMouseEnter={() => setHoveredLeg(r.leg)}
+                                                            >
+                                                                <rect
+                                                                    x={x}
+                                                                    y={barTop}
+                                                                    width={barW}
+                                                                    height={barH}
+                                                                    rx={4}
+                                                                    fill={isHov ? '#13233d' : '#0b1628'}
+                                                                    stroke={isHov ? '#22d3ee' : 'none'}
+                                                                    strokeWidth={isHov ? 1 : 0}
+                                                                />
+                                                                <rect
+                                                                    x={x}
+                                                                    y={y}
+                                                                    width={barW}
+                                                                    height={h}
+                                                                    rx={4}
+                                                                    fill={pal.bar}
+                                                                    opacity={r.ord === 0 ? 0.35 : 0.9}
+                                                                />
+                                                                <text
+                                                                    x={cx}
+                                                                    y={12}
+                                                                    textAnchor="middle"
+                                                                    fill={r.ord === 0 ? '#64748b' : '#cbd5e1'}
+                                                                    fontSize="11"
+                                                                    fontFamily="monospace"
+                                                                >
+                                                                    {r.ord > 0 ? r.ord : '-'}
+                                                                </text>
+                                                                <text
+                                                                    x={cx}
+                                                                    y={barTop + barH + 13}
+                                                                    textAnchor="middle"
+                                                                    fill={pal.hex}
+                                                                    fontSize="11"
+                                                                    fontFamily="monospace"
+                                                                    fontWeight="600"
+                                                                >
+                                                                    {r.sideTag}
+                                                                    {pad}
+                                                                </text>
+                                                                <text
+                                                                    x={cx}
+                                                                    y={barTop + barH + 27}
+                                                                    textAnchor="middle"
+                                                                    fill="#94a3b8"
+                                                                    fontSize="10.5"
+                                                                    fontFamily="monospace"
+                                                                >
+                                                                    {fmtSigned(r.legPnl)}
+                                                                </text>
+                                                            </g>
+                                                        );
+                                                    })}
+                                                    <polyline
+                                                        fill="none"
+                                                        stroke="#7dd3fc"
+                                                        strokeWidth="2"
+                                                        strokeLinejoin="round"
+                                                        points={pts.join(' ')}
+                                                        className="pointer-events-none"
+                                                    />
+                                                    {pts.map((pt, idx) => {
+                                                        const [cx, cy] = pt.split(',');
+                                                        const r = legRows[idx];
+                                                        return (
+                                                            <circle
+                                                                key={r.leg}
+                                                                cx={cx}
+                                                                cy={cy}
+                                                                r={hoveredLeg === r.leg ? 4 : 2.8}
+                                                                fill={r.setPnl >= 0 ? '#34d399' : '#7dd3fc'}
+                                                                stroke="#060d18"
+                                                                strokeWidth="1.5"
+                                                                className="pointer-events-none"
+                                                            />
+                                                        );
+                                                    })}
+                                                </svg>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div
+                                            className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-0.5"
+                                            onMouseLeave={() => setHoveredLeg(null)}
+                                        >
+                                            {[leftRows, rightRows].map((colRows, colIdx) => (
+                                                <div key={colIdx} className="space-y-0.5">
+                                                    {colRows.map((r) => {
+                                                        const pal = getPalette(r);
+                                                        const pad = String(r.leg).padStart(2, '0');
+                                                        const pct =
+                                                            r.ord === 0
+                                                                ? 0
+                                                                : Math.max(
+                                                                      6,
+                                                                      Math.round(
+                                                                          (Math.abs(r.legPnl) / maxAbsLeg) * 100
+                                                                      )
+                                                                  );
+                                                        return (
+                                                            <div
+                                                                key={r.leg}
+                                                                onMouseEnter={() => setHoveredLeg(r.leg)}
+                                                                className={cn(
+                                                                    'grid grid-cols-[36px_54px_1fr_84px] items-center gap-1.5 px-1.5 py-0.5 rounded font-mono text-[11px] cursor-pointer transition',
+                                                                    hoveredLeg === r.leg
+                                                                        ? 'bg-slate-800/80'
+                                                                        : 'hover:bg-slate-800/50'
+                                                                )}
+                                                            >
+                                                                <span className={cn('font-semibold', pal.textCls)}>
+                                                                    {r.sideTag}
+                                                                    {pad}
+                                                                </span>
+                                                                <span className="text-slate-400 tabular-nums">
+                                                                    [{String(r.ord).padStart(2, ' ')}|{String(r.cumOrd).padStart(2, ' ')}]
+                                                                </span>
+                                                                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                                                    <div
+                                                                        className="h-full rounded-full transition-all duration-300"
+                                                                        style={{
+                                                                            width: `${pct}%`,
+                                                                            backgroundColor: pal.bar,
+                                                                        }}
+                                                                    />
+                                                                </div>
+                                                                <span className="text-right tabular-nums">
+                                                                    <span className={pal.textCls}>
+                                                                        {fmtSigned(r.legPnl)}
+                                                                    </span>
+                                                                    <span className="text-slate-600"> | </span>
+                                                                    <span
+                                                                        className={
+                                                                            r.setPnl >= 0
+                                                                                ? 'text-emerald-300'
+                                                                                : 'text-slate-300'
+                                                                        }
+                                                                    >
+                                                                        {fmtSigned(r.setPnl)}
+                                                                    </span>
+                                                                </span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        );
+                    })()}
                 </div>
             </div>
 
