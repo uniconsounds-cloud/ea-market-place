@@ -147,7 +147,7 @@ export default function RippleSciFiDashboard({
         eaStateRef.current = eaState;
     }, [eaState]);
     const [lastCmd, setLastCmd] = useState<any>(null);
-    const [latestVersion, setLatestVersion] = useState<string>('1.08');
+    const [latestVersion, setLatestVersion] = useState<string>('1.09');
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
     const [minBalanceInfo, setMinBalanceInfo] = useState<{ min: number; acc: number; tolPct: number }>({ min: 0, acc: 0, tolPct: 25 });
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
@@ -1065,7 +1065,7 @@ export default function RippleSciFiDashboard({
                             <div className="flex items-center justify-between text-xs">
                                 <span className="text-cyan-300 font-bold flex items-center gap-1.5">
                                     <ShieldAlert className="w-4 h-4 text-cyan-400" />
-                                    PROTECTION &amp; RECOVERY HUD (v1.08 Hybrid)
+                                    PROTECTION &amp; RECOVERY HUD (v1.09 Hybrid)
                                 </span>
                                 <span className="text-[11px] text-emerald-300">
                                     ProfitBank: {(eaState?.profit_bank ?? 0).toFixed(2)}

@@ -34,11 +34,15 @@ export async function POST(req: Request) {
         ]);
 
         let existingRoundHistory: Array<{ time?: string; trades?: number; pnl?: number; type?: string }> = [];
+        let existingActiveConfig: Record<string, any> = {};
         if (existingStateRow?.system_code) {
             try {
                 const prev = JSON.parse(existingStateRow.system_code);
                 if (Array.isArray(prev?.round_history)) {
                     existingRoundHistory = prev.round_history;
+                }
+                if (prev?.active_config && typeof prev.active_config === 'object') {
+                    existingActiveConfig = prev.active_config;
                 }
             } catch {}
         }
@@ -84,7 +88,7 @@ export async function POST(req: Request) {
             ea_type: 'ripple',
             port_number: port,
             ea_name: body.ea_name || 'Smart Ripple',
-            ea_version: body.ea_version || '1.08',
+            ea_version: body.ea_version || '1.09',
             symbol: body.symbol || 'XAUUSD',
             currency: body.currency || 'USD',
             balance: Number(body.balance || 0),
@@ -119,7 +123,7 @@ export async function POST(req: Request) {
             sync_interval_sec: Number(body.sync_interval_sec || adaptiveInterval),
             legs: normalizedLegs,
             round_history: mergedRoundHistory,
-            active_config: body.active_config || {},
+            active_config: (body.active_config && Object.keys(body.active_config).length > 0) ? body.active_config : existingActiveConfig,
             last_ping: nowIso,
         };
 
