@@ -41,6 +41,9 @@ export async function GET(req: Request) {
         if (stateRow?.system_code) {
             try { state = JSON.parse(stateRow.system_code); } catch { state = null; }
         }
+        if (state && '_telemetry' in state) {
+            delete state._telemetry;
+        }
         if (state && mainPortRow?.account_type && (mainPortRow.account_type === 'USC' || mainPortRow.account_type === 'USD')) {
             if (!state.currency || mainPortRow.account_type === 'USC') {
                 state.currency = mainPortRow.account_type;
@@ -50,8 +53,8 @@ export async function GET(req: Request) {
             try { command = JSON.parse(cmdRow.system_code); } catch { command = null; }
         }
 
-        const expectedIntervalSec = Number(state?.sync_interval_sec || 20);
-        const onlineThresholdMs = Math.max(45000, (expectedIntervalSec + 60) * 1000);
+        const expectedIntervalSec = Number(state?.sync_interval_sec || 300);
+        const onlineThresholdMs = Math.max(45000, (expectedIntervalSec + 90) * 1000);
         const isOnline = state?.last_ping
             ? (Date.now() - new Date(state.last_ping).getTime()) < onlineThresholdMs
             : false;

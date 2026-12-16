@@ -159,6 +159,8 @@ interface TrafficSummary {
         supabase_egress_limit_pro_mb: number;
         supabase_db_mb: number;
         supabase_db_limit_free_mb: number;
+        max_ports_active_1h_day?: number;
+        max_ports_pure_idle?: number;
     };
 }
 
@@ -1107,7 +1109,7 @@ export default function AdminRippleDashboardPage() {
                                 </span>
                             </div>
                             <div className="mt-1.5 text-[11px] text-slate-500">
-                                พอร์ตที่มีคนดูสดซิงค์ทุก 15s • ไม่มีคนดูซิงค์ทุก 60s
+                                มีคนดูสดซิงค์ทุก 15s • ไม่มีคนดูซิงค์ทุก 300s (5 นาที)
                             </div>
                         </div>
 
@@ -1169,9 +1171,14 @@ export default function AdminRippleDashboardPage() {
                         <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-5 space-y-4">
                             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                                 <div>
-                                    <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                                    <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2 flex-wrap">
                                         <Server className="h-4 w-4 text-cyan-400" />
-                                        คาดการณ์โควต้ารายเดือน — Supabase & Vercel (อิงอัตราปัจจุบัน x 22 วันตลาด)
+                                        คาดการณ์โควต้ารายเดือน — Supabase & Vercel (Idle 300s + ดูสดเฉลี่ย 1 ชม./วัน × 22 วัน)
+                                        {trafficSummary.projected_monthly.max_ports_active_1h_day && (
+                                            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">
+                                                รองรับ ~{trafficSummary.projected_monthly.max_ports_active_1h_day}–{trafficSummary.projected_monthly.max_ports_pure_idle} พอร์ต (Hobby/Free)
+                                            </span>
+                                        )}
                                     </h2>
                                     <p className="text-xs text-slate-400 mt-0.5">
                                         ขีดเตือนเบื้องต้น: สีเขียว &lt; 50% (ปลอดภัย) • สีเหลือง 50–80% (เริ่มสูง) • สีแดง &gt; 80% (ใกล้เต็มลิมิต)
@@ -1199,7 +1206,7 @@ export default function AdminRippleDashboardPage() {
                                         limit: trafficSummary.projected_monthly.vercel_limit_hobby,
                                         usedLabel: `${trafficSummary.projected_monthly.vercel_invocations.toLocaleString()} req`,
                                         limitLabel: '1,000,000 req/mo',
-                                        note: 'รวม EA Sync + หน้า Smart UI ที่เปิดดูสด (5s/ครั้ง)',
+                                        note: 'รวม EA Sync (Idle 300s / Live 15s) + Smart UI (15s และหยุดเมื่อพับจอ)',
                                     },
                                     {
                                         title: 'Vercel Data Transfer (Hobby 100 GB / เดือน)',
@@ -1342,7 +1349,7 @@ export default function AdminRippleDashboardPage() {
                                 รายละเอียดการรับส่งข้อมูลรายพอร์ต ({basePorts.length} พอร์ต)
                             </h2>
                             <span className="text-xs text-slate-400">
-                                เกณฑ์ปกติ v1.09: Payload ~1–2.5 KB • ซิงค์ 60s (ไม่มีคนดู) / 15s (มีคนดูสด)
+                                เกณฑ์ปกติ v1.09: Payload ~1–2.5 KB • ซิงค์ 300s (ไม่มีคนดู) / 15s (มีคนดูสด)
                             </span>
                         </div>
                         <div className="overflow-x-auto">

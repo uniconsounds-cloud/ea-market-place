@@ -151,6 +151,7 @@ export default function RippleSciFiDashboard({
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
     const [minBalanceInfo, setMinBalanceInfo] = useState<{ min: number; acc: number; tolPct: number }>({ min: 0, acc: 0, tolPct: 25 });
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
+    const [liveJitter, setLiveJitter] = useState<{ buy: number; sell: number }>({ buy: 0, sell: 0 });
     const [activeDrawer, setActiveDrawer] = useState<'control' | 'setting' | 'rescue' | null>(null);
     const [confirmAction, setConfirmAction] = useState<'CLOSE_BUY' | 'CLOSE_SELL' | 'CLOSE_ALL' | null>(null);
     const [saving, setSaving] = useState(false);
@@ -247,13 +248,50 @@ export default function RippleSciFiDashboard({
 
     useEffect(() => {
         fetchControl();
-        const timer = setInterval(fetchControl, 5000);
+        const timer = setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            fetchControl();
+        }, 15000);
+        const onVisibility = () => {
+            if (typeof document !== 'undefined' && !document.hidden) {
+                fetchControl();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibility);
         const clockTimer = setInterval(() => setClockNow(new Date()), 1000);
         return () => {
             clearInterval(timer);
             clearInterval(clockTimer);
+            document.removeEventListener('visibilitychange', onVisibility);
         };
     }, [fetchControl]);
+
+    // Realistic micro-tick number movement ONLY while actively receiving 15s live signal with open orders
+    const syncIntervalSec = eaState?.sync_interval_sec ?? 300;
+    const isMarketOpenForLive = isGoldMarketOpen(clockNow);
+    const isLive15sMode = Boolean(isOnline && isMarketOpenForLive && syncIntervalSec <= 30);
+
+    useEffect(() => {
+        // Snap back to exact broker figures on every real sync or whenever not in 15s live mode
+        setLiveJitter({ buy: 0, sell: 0 });
+        if (!isLive15sMode || !eaState || eaState.open_pos <= 0) return;
+
+        const maxBuyStep = Math.max(0.05, Math.min(2.5, (eaState.open_buy || 0) * 0.06));
+        const maxSellStep = Math.max(0.05, Math.min(2.5, (eaState.open_sell || 0) * 0.06));
+        const jitterTimer = setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            setLiveJitter((prev) => {
+                const nextBuy = eaState.open_buy > 0
+                    ? Math.max(-maxBuyStep * 2, Math.min(maxBuyStep * 2, prev.buy + (Math.random() - 0.5) * maxBuyStep))
+                    : 0;
+                const nextSell = eaState.open_sell > 0
+                    ? Math.max(-maxSellStep * 2, Math.min(maxSellStep * 2, prev.sell + (Math.random() - 0.5) * maxSellStep))
+                    : 0;
+                return { buy: Number(nextBuy.toFixed(2)), sell: Number(nextSell.toFixed(2)) };
+            });
+        }, 1200);
+        return () => clearInterval(jitterTimer);
+    }, [isLive15sMode, eaState?.last_ping, eaState?.open_pos, eaState?.open_buy, eaState?.open_sell]);
 
     // Sci-Fi 16-Leg x 7-Segment Concentric Canvas Animation
     useEffect(() => {
@@ -472,10 +510,14 @@ export default function RippleSciFiDashboard({
         setActiveDrawer(null);
     };
 
-    const totalP = eaState?.total_profit ?? 0;
-    const buyP = eaState?.buy_profit ?? 0;
-    const sellP = eaState?.sell_profit ?? 0;
-    const curLoss = totalP < 0 ? -totalP : 0;
+    const rawTotalP = eaState?.total_profit ?? 0;
+    const rawBuyP = eaState?.buy_profit ?? 0;
+    const rawSellP = eaState?.sell_profit ?? 0;
+    const jitterTotal = isLive15sMode ? (liveJitter.buy + liveJitter.sell) : 0;
+    const buyP = isLive15sMode ? Number((rawBuyP + liveJitter.buy).toFixed(2)) : rawBuyP;
+    const sellP = isLive15sMode ? Number((rawSellP + liveJitter.sell).toFixed(2)) : rawSellP;
+    const totalP = isLive15sMode ? Number((rawTotalP + jitterTotal).toFixed(2)) : rawTotalP;
+    const curLoss = rawTotalP < 0 ? -rawTotalP : 0;
     const earlyTarget = Number(earlyStartUSD) || 2000;
     const emergTarget = Number(emergStartUSD) || 4000;
     const isSynced =
@@ -483,14 +525,15 @@ export default function RippleSciFiDashboard({
         Number(eaState?.last_ack_seq || 0) >= Number(lastCmd.command_seq);
     const legsArr = eaState?.legs || [];
     const maxLegs = eaState?.max_legs || 16;
-    const isMarketOpenNow = isGoldMarketOpen(clockNow);
+    const isMarketOpenNow = isMarketOpenForLive;
+    const isWaitingForLive = Boolean(isOnline && isMarketOpenNow && syncIntervalSec > 30);
     const remainingMarketPct = getGoldSessionRemainingPct(clockNow);
     const needsUpdate = Boolean(
         eaState?.ea_version && compareVersions(latestVersion, eaState.ea_version) > 0
     );
 
     const balanceVal = eaState?.balance ?? 0;
-    const equityVal = eaState?.equity ?? 0;
+    const equityVal = isLive15sMode && eaState ? Number((eaState.equity + jitterTotal).toFixed(2)) : (eaState?.equity ?? 0);
     const safeBalance = balanceVal > 0 ? balanceVal : 1;
     const floatingPnlPct = (totalP / safeBalance) * 100;
     const effectiveCapital = Math.max(balanceVal, equityVal);
@@ -666,9 +709,30 @@ export default function RippleSciFiDashboard({
                                 </span>
                             )}
                             {isMarketOpenNow ? (
-                                <span className="text-[10px] text-slate-500">
-                                    SYNC {eaState?.sync_interval_sec || 15}s
-                                </span>
+                                isWaitingForLive ? (
+                                    <span
+                                        title="กำลังแสดงข้อมูลรอบล่าสุด — รอ EA ซิงค์รอบถัดไปเพื่อสลับเข้าโหมดดูสดทุก 15 วินาที"
+                                        className="inline-flex items-center gap-1.5 rounded bg-cyan-500/15 border border-cyan-500/40 px-2 py-0.5 text-[10px] font-bold text-cyan-300"
+                                    >
+                                        <span className="relative flex h-2 w-2">
+                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
+                                            <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-400" />
+                                        </span>
+                                        รอสัญญาณสดจาก EA...
+                                    </span>
+                                ) : isLive15sMode ? (
+                                    <span
+                                        title="เชื่อมต่อสัญญาณสดแล้ว — อัปเดตจาก EA ทุก 15 วินาที"
+                                        className="inline-flex items-center gap-1.5 rounded bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 text-[10px] font-bold text-emerald-300"
+                                    >
+                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                        LIVE 15s
+                                    </span>
+                                ) : (
+                                    <span className="text-[10px] text-slate-500">
+                                        SYNC {syncIntervalSec}s
+                                    </span>
+                                )
                             ) : (
                                 <span
                                     title="ตลาดทองคำ (XAUUSD) ปิดทำการ — หยุดการขยับราคาเสมือน"

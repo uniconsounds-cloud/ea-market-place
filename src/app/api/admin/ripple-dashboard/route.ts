@@ -174,10 +174,10 @@ export async function GET() {
             const storedBytes = (stWrap?.stored_bytes || 0) + (cmdWrap?.stored_bytes || 0);
             totalDbBytes += storedBytes;
 
-            const expectedIntervalSec = Number(st?.sync_interval_sec || 60);
-            const onlineThresholdMs = Math.max(45000, (expectedIntervalSec + 60) * 1000);
+            const expectedIntervalSec = Number(st?.sync_interval_sec || 300);
+            const onlineThresholdMs = Math.max(45000, (expectedIntervalSec + 90) * 1000);
             const isOnline = lastPing ? (nowMs - new Date(lastPing).getTime()) < onlineThresholdMs : false;
-            const viewerActive = lastViewedAt ? (nowMs - new Date(lastViewedAt).getTime()) < 60000 : false;
+            const viewerActive = lastViewedAt ? (nowMs - new Date(lastViewedAt).getTime()) < 90000 : false;
 
             if (isOnline) fleetOnlineCount++;
             if (viewerActive) fleetActiveViewers++;
@@ -211,14 +211,15 @@ export async function GET() {
             fleetReqLast60m += syncsLast60m;
             fleetBytesLast60m += bytesLast60m;
 
-            // Current rate calculation (req/min & bytes/min)
+            // Current live rate (req/min & bytes/min)
             const effIntervalSec = Math.max(3, viewerActive ? Math.min(expectedIntervalSec, 15) : expectedIntervalSec);
             const eaReqPerMin = isOnline ? 60 / effIntervalSec : 0;
-            const uiPollPerMin = viewerActive ? 12 : 0; // Smart UI polls /control every 5s when open
+            const uiPollPerMin = viewerActive ? 4 : 0; // Smart UI polls /control every 15s when open & visible
             const portReqPerMin = eaReqPerMin + uiPollPerMin;
+            const cleanStateBytes = Math.max(800, (stWrap?.stored_bytes || 2000) - 350); // _telemetry stripped on /control
             const portVercelBytesPerMin =
                 eaReqPerMin * (reqBytes + resBytes) +
-                uiPollPerMin * ((stWrap?.stored_bytes || 2000) + 400);
+                uiPollPerMin * (cleanStateBytes + 300);
             const portSupaEgressBytesPerMin =
                 eaReqPerMin * ((stWrap?.stored_bytes || 2000) + (cmdWrap?.stored_bytes || 400)) +
                 uiPollPerMin * ((stWrap?.stored_bytes || 2000) + (cmdWrap?.stored_bytes || 400));
@@ -227,9 +228,16 @@ export async function GET() {
             fleetBytesPerMin += portVercelBytesPerMin;
             fleetSupabaseEgressBytesPerMin += portSupaEgressBytesPerMin;
 
-            // 22 trading days/month = 528 hours = 31,680 minutes
-            const MARKET_MINUTES_PER_MONTH = 31680;
-            const estMonthlyMb = Number(((portSupaEgressBytesPerMin * MARKET_MINUTES_PER_MONTH) / (1024 * 1024)).toFixed(2));
+            // Realistic monthly projection per port:
+            // Idle 22h/day x 22 market days (29,040m at 300s) + Live viewing 2h/day x 22 days (2,640m at 15s EA + 15s UI)
+            const IDLE_MIN_MO = 29040;
+            const LIVE_MIN_MO = 2640;
+            const idleIntervalForProj = Math.max(60, viewerActive ? 300 : expectedIntervalSec);
+            const portMonthlyReqs = isOnline
+                ? (IDLE_MIN_MO * (60 / idleIntervalForProj)) + (LIVE_MIN_MO * (4 + 4))
+                : 0;
+            const avgEgressPerReq = (stWrap?.stored_bytes || 2000) + (cmdWrap?.stored_bytes || 400);
+            const estMonthlyMb = Number(((portMonthlyReqs * avgEgressPerReq) / (1024 * 1024)).toFixed(2));
 
             const trafficAnomalies: string[] = [];
             if (isOnline && reqBytes > 4096) {
@@ -389,7 +397,10 @@ export async function GET() {
             return b.balance - a.balance;
         });
 
-        const MARKET_MINUTES_PER_MONTH = 31680; // 22 market days * 24h * 60m
+        // Realistic Fleet Monthly Projection:
+        // Idle baseline (22h/day x 22 days at 300s) + Live viewing (avg 1h/day per online port at 15s EA + 15s UI)
+        const IDLE_MIN_MO = 30360; // 23h * 22d
+        const LIVE_MIN_MO = 1320;  // 1h/day * 22d avg viewing per online port
         const timeline60m = Array.from(fleetTimelineMap.entries()).map(([slot, v]) => {
             const dt = new Date(slot * 300000);
             const label = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
@@ -401,10 +412,27 @@ export async function GET() {
             };
         });
 
-        const projVercelInvocations = Math.round(fleetReqPerMin * MARKET_MINUTES_PER_MONTH);
-        const projVercelBandwidthMb = Number(((fleetBytesPerMin * MARKET_MINUTES_PER_MONTH) / (1024 * 1024)).toFixed(2));
-        const projSupabaseEgressMb = Number(((fleetSupabaseEgressBytesPerMin * MARKET_MINUTES_PER_MONTH) / (1024 * 1024)).toFixed(2));
+        const avgReqBytesPerPort = fleetOnlineCount > 0
+            ? ports.filter((p) => p.is_online).reduce((s, p) => s + (p.telemetry?.req_bytes || 1500), 0) / fleetOnlineCount
+            : 1500;
+        const avgStoredBytesPerPort = fleetOnlineCount > 0
+            ? ports.filter((p) => p.is_online).reduce((s, p) => s + (p.telemetry?.stored_bytes || 2400), 0) / fleetOnlineCount
+            : 2400;
+
+        // Per-port monthly usage at 300s idle + 1h/day live viewing (15s EA + 15s UI)
+        const perPortMonthlyReqs = (IDLE_MIN_MO * (60 / 300)) + (LIVE_MIN_MO * (4 + 4)); // 6,072 + 10,560 = 16,632 req/port/mo (or ~6,336 req/port/mo pure idle)
+        const pureIdleReqsPerPort = 31680 * (60 / 300); // 6,336 req/port/mo
+        const perPortSupaMb = ((perPortMonthlyReqs * avgStoredBytesPerPort) / (1024 * 1024));
+        const perPortVercelMb = ((perPortMonthlyReqs * (avgReqBytesPerPort + 500)) / (1024 * 1024));
+
+        const projVercelInvocations = Math.round(fleetOnlineCount * perPortMonthlyReqs);
+        const projVercelBandwidthMb = Number((fleetOnlineCount * perPortVercelMb).toFixed(2));
+        const projSupabaseEgressMb = Number((fleetOnlineCount * perPortSupaMb).toFixed(2));
         const supabaseDbMb = Number((totalDbBytes / (1024 * 1024)).toFixed(3));
+
+        const maxPortsByVercel = perPortMonthlyReqs > 0 ? Math.floor(1000000 / perPortMonthlyReqs) : 150;
+        const maxPortsBySupaFree = perPortSupaMb > 0 ? Math.floor(5120 / perPortSupaMb) : 150;
+        const maxPortsPureIdle = Math.floor(1000000 / pureIdleReqsPerPort);
 
         return NextResponse.json({
             success: true,
@@ -435,6 +463,8 @@ export async function GET() {
                     supabase_egress_limit_pro_mb: 256000,
                     supabase_db_mb: supabaseDbMb,
                     supabase_db_limit_free_mb: 500,
+                    max_ports_active_1h_day: Math.min(maxPortsByVercel, maxPortsBySupaFree),
+                    max_ports_pure_idle: maxPortsPureIdle,
                 },
             },
             ports,

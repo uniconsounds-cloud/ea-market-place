@@ -84,8 +84,8 @@ export async function POST(req: Request) {
         const lastViewedMs = existingStateRow?.last_viewed_at
             ? new Date(existingStateRow.last_viewed_at).getTime()
             : 0;
-        const hasActiveViewer = lastViewedMs > 0 && (Date.now() - lastViewedMs) < 60000;
-        const adaptiveInterval = hasActiveViewer ? 15 : 60;
+        const hasActiveViewer = lastViewedMs > 0 && (Date.now() - lastViewedMs) < 90000;
+        const adaptiveInterval = hasActiveViewer ? 15 : 300;
 
         const maxLegsCount = Number(body.max_legs || 16);
         const sparseLegs = Array.isArray(body.legs) ? body.legs : [];
