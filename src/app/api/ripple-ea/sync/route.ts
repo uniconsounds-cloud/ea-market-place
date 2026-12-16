@@ -11,19 +11,27 @@ function getSupabaseAdmin() {
 
 export async function POST(req: Request) {
     try {
-        const body = await req.json();
+        const rawBody = await req.text();
+        const reqBytes = Buffer.byteLength(rawBody, 'utf8');
+        let body: any = {};
+        try {
+            body = rawBody ? JSON.parse(rawBody) : {};
+        } catch {
+            return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
+        }
         const port = String(body.port_number || '').trim();
         if (!port) {
             return NextResponse.json({ success: false, error: 'Missing port_number' }, { status: 400 });
         }
 
         const supabase = getSupabaseAdmin();
-        const nowIso = new Date().toISOString();
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
 
         const [{ data: existingStateRow }, { data: cmdRow }] = await Promise.all([
             supabase
                 .from('farm_port_status')
-                .select('last_viewed_at, system_code')
+                .select('last_viewed_at, last_ping, system_code')
                 .eq('port_number', `rp_state_${port}`)
                 .maybeSingle(),
             supabase
@@ -35,6 +43,8 @@ export async function POST(req: Request) {
 
         let existingRoundHistory: Array<{ time?: string; trades?: number; pnl?: number; type?: string }> = [];
         let existingActiveConfig: Record<string, any> = {};
+        let existingBuckets: Array<[number, number, number, number]> = [];
+        let prevPingMs = existingStateRow?.last_ping ? new Date(existingStateRow.last_ping).getTime() : 0;
         if (existingStateRow?.system_code) {
             try {
                 const prev = JSON.parse(existingStateRow.system_code);
@@ -43,6 +53,12 @@ export async function POST(req: Request) {
                 }
                 if (prev?.active_config && typeof prev.active_config === 'object') {
                     existingActiveConfig = prev.active_config;
+                }
+                if (Array.isArray(prev?._telemetry?.buckets)) {
+                    existingBuckets = prev._telemetry.buckets;
+                }
+                if (!prevPingMs && prev?.last_ping) {
+                    prevPingMs = new Date(prev.last_ping).getTime();
                 }
             } catch {}
         }
@@ -83,6 +99,41 @@ export async function POST(req: Request) {
             const lg = i + 1;
             return legMap.get(lg) || { leg: lg, side: 'NONE', orders: 0, profit: 0 };
         });
+
+        let webConfig: any = null;
+        if (cmdRow?.system_code) {
+            try {
+                webConfig = JSON.parse(cmdRow.system_code);
+            } catch {
+                webConfig = null;
+            }
+        }
+
+        const responsePayload = {
+            success: true,
+            sync_interval: adaptiveInterval,
+            viewer_active: hasActiveViewer,
+            timestamp: nowIso,
+            web_config: webConfig,
+        };
+        const resBytes = Buffer.byteLength(JSON.stringify(responsePayload), 'utf8');
+
+        // Rolling 60-minute traffic buckets (12 x 5-minute slots): [slotId, count, reqBytes, resBytes]
+        const curSlot = Math.floor(nowMs / 300000);
+        const minSlot = curSlot - 11;
+        const nextBuckets: Array<[number, number, number, number]> = existingBuckets
+            .filter((b) => Array.isArray(b) && b.length >= 4 && Number(b[0]) >= minSlot)
+            .map((b) => [Number(b[0]), Number(b[1]), Number(b[2]), Number(b[3])]);
+        const slotIdx = nextBuckets.findIndex((b) => b[0] === curSlot);
+        if (slotIdx >= 0) {
+            nextBuckets[slotIdx][1] += 1;
+            nextBuckets[slotIdx][2] += reqBytes;
+            nextBuckets[slotIdx][3] += resBytes;
+        } else {
+            nextBuckets.push([curSlot, 1, reqBytes, resBytes]);
+        }
+
+        const actualGapSec = prevPingMs > 0 ? Math.max(0, Math.round((nowMs - prevPingMs) / 1000)) : adaptiveInterval;
 
         const statePayload = {
             ea_type: 'ripple',
@@ -125,6 +176,13 @@ export async function POST(req: Request) {
             round_history: mergedRoundHistory,
             active_config: (body.active_config && Object.keys(body.active_config).length > 0) ? body.active_config : existingActiveConfig,
             last_ping: nowIso,
+            _telemetry: {
+                req_bytes: reqBytes,
+                res_bytes: resBytes,
+                actual_gap_sec: actualGapSec,
+                viewer_active: hasActiveViewer,
+                buckets: nextBuckets,
+            },
         };
 
         await supabase
@@ -143,22 +201,7 @@ export async function POST(req: Request) {
                 updated_at: nowIso,
             }, { onConflict: 'port_number' });
 
-        let webConfig: any = null;
-        if (cmdRow?.system_code) {
-            try {
-                webConfig = JSON.parse(cmdRow.system_code);
-            } catch {
-                webConfig = null;
-            }
-        }
-
-        return NextResponse.json({
-            success: true,
-            sync_interval: adaptiveInterval,
-            viewer_active: hasActiveViewer,
-            timestamp: nowIso,
-            web_config: webConfig,
-        });
+        return NextResponse.json(responsePayload);
     } catch (err: any) {
         console.error('[RippleEA Sync] Error:', err);
         return NextResponse.json({ success: false, error: err?.message || 'Internal Error' }, { status: 500 });

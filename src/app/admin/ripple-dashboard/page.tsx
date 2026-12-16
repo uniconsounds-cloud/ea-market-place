@@ -8,12 +8,15 @@ import {
     Activity,
     AlertTriangle,
     ArrowUpDown,
+    BarChart3,
     CheckCircle2,
     Clock,
     Crown,
+    Database,
     ExternalLink,
     Eye,
     EyeOff,
+    Gauge,
     Layers,
     Loader2,
     Pause,
@@ -21,6 +24,7 @@ import {
     Radio,
     RefreshCw,
     Search,
+    Server,
     ShieldAlert,
     TrendingDown,
     TrendingUp,
@@ -117,6 +121,45 @@ interface RipplePortItem {
         total_trades: number;
         avg_duration_sec: number;
     };
+    telemetry?: {
+        viewer_active: boolean;
+        last_viewed_at: string | null;
+        sync_interval_sec: number;
+        actual_gap_sec: number;
+        req_bytes: number;
+        res_bytes: number;
+        stored_bytes: number;
+        syncs_last_60m: number;
+        kb_last_60m: number;
+        est_req_per_min: number;
+        est_monthly_mb: number;
+        anomalies: string[];
+        has_live_telemetry: boolean;
+    };
+}
+
+interface TrafficSummary {
+    active_viewers: number;
+    online_ports: number;
+    req_last_60m: number;
+    kb_last_60m: number;
+    est_req_per_min: number;
+    est_kb_per_min: number;
+    total_db_bytes: number;
+    anomaly_ports: number;
+    timeline_60m: Array<{ slot: number; label: string; reqs: number; kb: number }>;
+    projected_monthly: {
+        market_days: number;
+        vercel_invocations: number;
+        vercel_limit_hobby: number;
+        vercel_bandwidth_mb: number;
+        vercel_bandwidth_limit_mb: number;
+        supabase_egress_mb: number;
+        supabase_egress_limit_free_mb: number;
+        supabase_egress_limit_pro_mb: number;
+        supabase_db_mb: number;
+        supabase_db_limit_free_mb: number;
+    };
 }
 
 type FilterKey = 'ALL' | 'ONLINE' | 'OFFLINE' | 'RESCUE' | 'TRIM' | 'LOW_BAL' | 'OUTDATED' | 'WARN';
@@ -184,6 +227,8 @@ export default function AdminRippleDashboardPage() {
     const [checkingAuth, setCheckingAuth] = useState(true);
 
     const [ports, setPorts] = useState<RipplePortItem[]>([]);
+    const [trafficSummary, setTrafficSummary] = useState<TrafficSummary | null>(null);
+    const [activeTab, setActiveTab] = useState<'overview' | 'traffic'>('overview');
     const [latestVersion, setLatestVersion] = useState('1.09');
     const [fetchedAt, setFetchedAt] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
@@ -222,6 +267,7 @@ export default function AdminRippleDashboardPage() {
                 throw new Error(data.error || 'โหลดข้อมูลไม่สำเร็จ');
             }
             setPorts(data.ports || []);
+            setTrafficSummary(data.traffic_summary || null);
             setLatestVersion(data.latest_version || '1.09');
             setFetchedAt(data.fetched_at || new Date().toISOString());
 
@@ -484,6 +530,47 @@ export default function AdminRippleDashboardPage() {
                 </div>
             </div>
 
+            {/* Tab Switcher */}
+            <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+                <button
+                    onClick={() => setActiveTab('overview')}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all border ${
+                        activeTab === 'overview'
+                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50 shadow-sm'
+                            : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-slate-200'
+                    }`}
+                >
+                    <Layers className="h-4 w-4" />
+                    ภาพรวมพอร์ต ({kpi.total})
+                </button>
+                <button
+                    onClick={() => setActiveTab('traffic')}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all border ${
+                        activeTab === 'traffic'
+                            ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50 shadow-sm'
+                            : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-slate-200'
+                    }`}
+                >
+                    <Gauge className="h-4 w-4" />
+                    การรับส่งข้อมูล & โควต้า
+                    {(trafficSummary?.active_viewers ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            {trafficSummary?.active_viewers} ดูสด
+                        </span>
+                    )}
+                    {(trafficSummary?.anomaly_ports ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                            <AlertTriangle className="h-2.5 w-2.5" />
+                            {trafficSummary?.anomaly_ports} ผิดปกติ
+                        </span>
+                    )}
+                </button>
+            </div>
+
+            {activeTab === 'overview' && (
+            <>
+
             {/* Fleet KPI Summary Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
                 {/* Card 1: Fleet Online */}
@@ -730,6 +817,23 @@ export default function AdminRippleDashboardPage() {
                                                             PAUSED
                                                         </span>
                                                     )}
+                                                    {p.telemetry?.viewer_active && (
+                                                        <span
+                                                            title={`กำลังเปิดดูสดบน Smart UI (ซิงค์ทุก ${p.telemetry.sync_interval_sec}s)`}
+                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold"
+                                                        >
+                                                            <Eye className="h-2.5 w-2.5 animate-pulse" />
+                                                            LIVE
+                                                        </span>
+                                                    )}
+                                                    {(p.telemetry?.anomalies?.length ?? 0) > 0 && (
+                                                        <span
+                                                            title={`Traffic ผิดปกติ: ${p.telemetry?.anomalies.join(', ')}`}
+                                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                                                        >
+                                                            <Gauge className="h-2.5 w-2.5" />
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <div className="text-slate-300 mt-1 truncate max-w-[200px]">
                                                     {p.owner_name || p.port_name || 'ไม่ระบุชื่อ'}
@@ -738,6 +842,14 @@ export default function AdminRippleDashboardPage() {
                                                     <span>{p.symbol}</span>
                                                     <span>•</span>
                                                     <span>{fmtPingAgo(p.last_ping)}</span>
+                                                    {p.is_online && p.telemetry && (
+                                                        <>
+                                                            <span>•</span>
+                                                            <span className="font-mono text-slate-400">
+                                                                {p.telemetry.sync_interval_sec}s / {(p.telemetry.req_bytes / 1024).toFixed(1)}KB
+                                                            </span>
+                                                        </>
+                                                    )}
                                                 </div>
                                             </td>
 
@@ -973,6 +1085,390 @@ export default function AdminRippleDashboardPage() {
                     </div>
                 )}
             </div>
+            </>
+            )}
+
+            {/* Traffic & Quotas Tab */}
+            {activeTab === 'traffic' && (
+                <div className="space-y-5">
+                    {/* Top 4 Traffic KPI Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                            <div className="flex items-center justify-between text-xs text-slate-400">
+                                <span>กำลังเปิดดูสด (Live Viewers)</span>
+                                <Eye className="h-4 w-4 text-emerald-400" />
+                            </div>
+                            <div className="mt-2 flex items-baseline gap-2">
+                                <span className="text-2xl font-bold text-emerald-400">
+                                    {trafficSummary?.active_viewers ?? 0}
+                                </span>
+                                <span className="text-xs text-slate-400">
+                                    / {trafficSummary?.online_ports ?? 0} พอร์ตออนไลน์
+                                </span>
+                            </div>
+                            <div className="mt-1.5 text-[11px] text-slate-500">
+                                พอร์ตที่มีคนดูสดซิงค์ทุก 15s • ไม่มีคนดูซิงค์ทุก 60s
+                            </div>
+                        </div>
+
+                        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                            <div className="flex items-center justify-between text-xs text-slate-400">
+                                <span>อัตราการรับส่งปัจจุบัน</span>
+                                <Activity className="h-4 w-4 text-cyan-400" />
+                            </div>
+                            <div className="mt-2 flex items-baseline gap-2 font-mono">
+                                <span className="text-2xl font-bold text-cyan-300">
+                                    {fmtNum(trafficSummary?.est_req_per_min ?? 0, 1)}
+                                </span>
+                                <span className="text-xs text-slate-400">req/นาที</span>
+                            </div>
+                            <div className="mt-1.5 text-[11px] text-slate-400 font-mono">
+                                Bandwidth: <span className="text-slate-200">{fmtNum(trafficSummary?.est_kb_per_min ?? 0, 1)} KB/นาที</span>
+                            </div>
+                        </div>
+
+                        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                            <div className="flex items-center justify-between text-xs text-slate-400">
+                                <span>ปริมาณ EA Sync รอบ 60 นาทีล่าสุด</span>
+                                <BarChart3 className="h-4 w-4 text-blue-400" />
+                            </div>
+                            <div className="mt-2 flex items-baseline gap-2 font-mono">
+                                <span className="text-2xl font-bold text-slate-100">
+                                    {(trafficSummary?.req_last_60m ?? 0).toLocaleString()}
+                                </span>
+                                <span className="text-xs text-slate-400">ครั้ง</span>
+                            </div>
+                            <div className="mt-1.5 text-[11px] text-slate-400 font-mono">
+                                รวมข้อมูล: <span className="text-cyan-300">{fmtNum(trafficSummary?.kb_last_60m ?? 0, 1)} KB</span>
+                            </div>
+                        </div>
+
+                        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                            <div className="flex items-center justify-between text-xs text-slate-400">
+                                <span>ตรวจจับความผิดปกติ (EA Update Check)</span>
+                                <ShieldAlert className="h-4 w-4 text-amber-400" />
+                            </div>
+                            <div className="mt-2 flex items-baseline gap-2">
+                                <span
+                                    className={`text-2xl font-bold ${
+                                        (trafficSummary?.anomaly_ports ?? 0) > 0 ? 'text-rose-400' : 'text-emerald-400'
+                                    }`}
+                                >
+                                    {trafficSummary?.anomaly_ports ?? 0}
+                                </span>
+                                <span className="text-xs text-slate-400">พอร์ตที่ผิดปกติ</span>
+                            </div>
+                            <div className="mt-1.5 text-[11px] text-slate-500">
+                                เตือนเมื่อ Payload &gt; 4 KB หรือส่งถี่ &lt; 10 วิ
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Supabase & Vercel Quota Warning Bars */}
+                    {trafficSummary && (
+                        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-5 space-y-4">
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                                        <Server className="h-4 w-4 text-cyan-400" />
+                                        คาดการณ์โควต้ารายเดือน — Supabase & Vercel (อิงอัตราปัจจุบัน x 22 วันตลาด)
+                                    </h2>
+                                    <p className="text-xs text-slate-400 mt-0.5">
+                                        ขีดเตือนเบื้องต้น: สีเขียว &lt; 50% (ปลอดภัย) • สีเหลือง 50–80% (เริ่มสูง) • สีแดง &gt; 80% (ใกล้เต็มลิมิต)
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+                                    <span className="inline-flex items-center gap-1">
+                                        <span className="h-2 w-2 rounded-full bg-emerald-400" /> &lt;50%
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                        <span className="h-2 w-2 rounded-full bg-amber-400" /> 50-80%
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                        <span className="h-2 w-2 rounded-full bg-rose-500" /> &gt;80%
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {[
+                                    {
+                                        title: 'Vercel Function Invocations (Hobby 1M / เดือน)',
+                                        icon: <Server className="h-3.5 w-3.5 text-cyan-400" />,
+                                        used: trafficSummary.projected_monthly.vercel_invocations,
+                                        limit: trafficSummary.projected_monthly.vercel_limit_hobby,
+                                        usedLabel: `${trafficSummary.projected_monthly.vercel_invocations.toLocaleString()} req`,
+                                        limitLabel: '1,000,000 req/mo',
+                                        note: 'รวม EA Sync + หน้า Smart UI ที่เปิดดูสด (5s/ครั้ง)',
+                                    },
+                                    {
+                                        title: 'Vercel Data Transfer (Hobby 100 GB / เดือน)',
+                                        icon: <Activity className="h-3.5 w-3.5 text-blue-400" />,
+                                        used: trafficSummary.projected_monthly.vercel_bandwidth_mb,
+                                        limit: trafficSummary.projected_monthly.vercel_bandwidth_limit_mb,
+                                        usedLabel:
+                                            trafficSummary.projected_monthly.vercel_bandwidth_mb >= 1024
+                                                ? `${(trafficSummary.projected_monthly.vercel_bandwidth_mb / 1024).toFixed(2)} GB`
+                                                : `${fmtNum(trafficSummary.projected_monthly.vercel_bandwidth_mb, 1)} MB`,
+                                        limitLabel: '100 GB/mo',
+                                        note: 'ปริมาณข้อมูล JSON ขาเข้า-ออกผ่าน Vercel API',
+                                    },
+                                    {
+                                        title: 'Supabase Database Egress (Free 5 GB / Pro 250 GB)',
+                                        icon: <Database className="h-3.5 w-3.5 text-emerald-400" />,
+                                        used: trafficSummary.projected_monthly.supabase_egress_mb,
+                                        limit: trafficSummary.projected_monthly.supabase_egress_limit_free_mb,
+                                        usedLabel:
+                                            trafficSummary.projected_monthly.supabase_egress_mb >= 1024
+                                                ? `${(trafficSummary.projected_monthly.supabase_egress_mb / 1024).toFixed(2)} GB`
+                                                : `${fmtNum(trafficSummary.projected_monthly.supabase_egress_mb, 1)} MB`,
+                                        limitLabel: '5 GB (Free) / 250 GB (Pro)',
+                                        note: `คิดเป็น ${((trafficSummary.projected_monthly.supabase_egress_mb / trafficSummary.projected_monthly.supabase_egress_limit_pro_mb) * 100).toFixed(2)}% ของแพ็กเกจ Supabase Pro`,
+                                    },
+                                    {
+                                        title: 'Supabase Storage — เฉพาะข้อมูล Ripple (Free 500 MB)',
+                                        icon: <Database className="h-3.5 w-3.5 text-purple-400" />,
+                                        used: trafficSummary.projected_monthly.supabase_db_mb,
+                                        limit: trafficSummary.projected_monthly.supabase_db_limit_free_mb,
+                                        usedLabel: `${(trafficSummary.total_db_bytes / 1024).toFixed(1)} KB (${trafficSummary.projected_monthly.supabase_db_mb.toFixed(3)} MB)`,
+                                        limitLabel: '500 MB (Free)',
+                                        note: 'ขนาดรวมแถว rp_state_* และ rp_cmd_* ทั้งหมดในฐานข้อมูล',
+                                    },
+                                ].map((g, idx) => {
+                                    const pct = g.limit > 0 ? (g.used / g.limit) * 100 : 0;
+                                    const clamped = Math.min(100, Math.max(pct > 0 ? 1.5 : 0, pct));
+                                    const barColor =
+                                        pct >= 80
+                                            ? 'bg-rose-500'
+                                            : pct >= 50
+                                            ? 'bg-amber-400'
+                                            : 'bg-emerald-400';
+                                    const textColor =
+                                        pct >= 80
+                                            ? 'text-rose-400'
+                                            : pct >= 50
+                                            ? 'text-amber-300'
+                                            : 'text-emerald-400';
+
+                                    return (
+                                        <div key={idx} className="rounded-xl bg-slate-900/70 border border-slate-800 p-3.5 space-y-2">
+                                            <div className="flex items-center justify-between gap-2 text-xs">
+                                                <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+                                                    {g.icon}
+                                                    {g.title}
+                                                </span>
+                                                <span className={`font-mono font-bold ${textColor}`}>
+                                                    {pct.toFixed(2)}%
+                                                </span>
+                                            </div>
+                                            {/* Progress track with 50% & 80% markers */}
+                                            <div className="relative h-3 rounded-full bg-slate-800 overflow-hidden">
+                                                <div
+                                                    style={{ width: `${clamped}%` }}
+                                                    className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                                                />
+                                                <div
+                                                    title="จุดเตือนเบื้องต้น 50%"
+                                                    className="absolute top-0 bottom-0 left-[50%] w-px bg-amber-300/70"
+                                                />
+                                                <div
+                                                    title="จุดเตือนใกล้ลิมิต 80%"
+                                                    className="absolute top-0 bottom-0 left-[80%] w-px bg-rose-400/80"
+                                                />
+                                            </div>
+                                            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                                                <span className="text-slate-200">{g.usedLabel}</span>
+                                                <span>ลิมิต: {g.limitLabel}</span>
+                                            </div>
+                                            <div className="text-[11px] text-slate-500">{g.note}</div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* 60-Minute Traffic Timeline Chart (5-min intervals) */}
+                    {trafficSummary && (
+                        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-5">
+                            <div className="flex items-center justify-between mb-4">
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                                        <BarChart3 className="h-4 w-4 text-cyan-400" />
+                                        กราฟปริมาณ EA Sync ย้อนหลัง 60 นาที (แบ่งช่วงละ 5 นาที)
+                                    </h2>
+                                    <p className="text-xs text-slate-400 mt-0.5">
+                                        ใช้สังเกตจังหวะข้อมูลพุ่งผิดปกติทันทีหลังจากอัปเดตเวอร์ชัน EA ใหม่
+                                    </p>
+                                </div>
+                                <span className="text-xs font-mono text-slate-400">
+                                    รวม {trafficSummary.req_last_60m} req / {fmtNum(trafficSummary.kb_last_60m, 1)} KB
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-12 gap-2 items-end h-36 pt-6">
+                                {(() => {
+                                    const maxReqs = Math.max(1, ...trafficSummary.timeline_60m.map((b) => b.reqs));
+                                    return trafficSummary.timeline_60m.map((b) => {
+                                        const pctH = b.reqs > 0 ? Math.max(10, Math.round((b.reqs / maxReqs) * 100)) : 4;
+                                        return (
+                                            <div key={b.slot} className="flex flex-col items-center h-full justify-end gap-1">
+                                                <span className="text-[10px] font-mono text-slate-400">
+                                                    {b.reqs > 0 ? b.reqs : ''}
+                                                </span>
+                                                <div
+                                                    title={`เวลา ${b.label} | ${b.reqs} req | ${b.kb} KB`}
+                                                    style={{ height: `${pctH}%` }}
+                                                    className={`w-full rounded-t-md transition-all ${
+                                                        b.reqs > 0
+                                                            ? 'bg-gradient-to-t from-cyan-600/80 to-cyan-400/90'
+                                                            : 'bg-slate-800/70'
+                                                    }`}
+                                                />
+                                                <span className="text-[10px] font-mono text-slate-500">
+                                                    {b.label}
+                                                </span>
+                                            </div>
+                                        );
+                                    });
+                                })()}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Per-Port Traffic Breakdown Table */}
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/70 overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                            <h2 className="text-sm font-bold text-slate-100">
+                                รายละเอียดการรับส่งข้อมูลรายพอร์ต ({basePorts.length} พอร์ต)
+                            </h2>
+                            <span className="text-xs text-slate-400">
+                                เกณฑ์ปกติ v1.09: Payload ~1–2.5 KB • ซิงค์ 60s (ไม่มีคนดู) / 15s (มีคนดูสด)
+                            </span>
+                        </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-xs">
+                                <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800">
+                                    <tr>
+                                        <th className="text-left py-2.5 px-3 font-medium">พอร์ต / เวอร์ชัน</th>
+                                        <th className="text-center py-2.5 px-3 font-medium">การดูสด (Smart UI)</th>
+                                        <th className="text-center py-2.5 px-3 font-medium">ความถี่ซิงค์ (ตั้ง/จริง)</th>
+                                        <th className="text-right py-2.5 px-3 font-medium">ขนาดส่งเข้า (Req)</th>
+                                        <th className="text-right py-2.5 px-3 font-medium">ขนาดตอบกลับ (Res)</th>
+                                        <th className="text-right py-2.5 px-3 font-medium">DB Row</th>
+                                        <th className="text-right py-2.5 px-3 font-medium">60 นาทีล่าสุด</th>
+                                        <th className="text-right py-2.5 px-3 font-medium">คาดการณ์/เดือน</th>
+                                        <th className="text-left py-2.5 px-3 font-medium">สถานะ</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-800/70 font-mono">
+                                    {[...basePorts]
+                                        .sort((a, b) => (b.telemetry?.est_monthly_mb || 0) - (a.telemetry?.est_monthly_mb || 0))
+                                        .map((p) => {
+                                            const t = p.telemetry;
+                                            const hasAnom = (t?.anomalies?.length ?? 0) > 0;
+                                            return (
+                                                <tr key={p.port_number} className="hover:bg-slate-900/50">
+                                                    <td className="py-2.5 px-3">
+                                                        <div className="flex items-center gap-2">
+                                                            <span
+                                                                className={`h-2 w-2 rounded-full ${
+                                                                    p.is_online ? 'bg-emerald-400' : 'bg-slate-600'
+                                                                }`}
+                                                            />
+                                                            <span className="font-bold text-slate-100">{p.port_number}</span>
+                                                            {p.ea_version && (
+                                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
+                                                                    v{p.ea_version}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="text-[11px] font-sans text-slate-500 mt-0.5">
+                                                            {p.owner_name || 'ไม่ระบุชื่อ'}
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-2.5 px-3 text-center font-sans">
+                                                        {t?.viewer_active ? (
+                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">
+                                                                <Eye className="h-3 w-3 animate-pulse" />
+                                                                เปิดดูสดอยู่
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-[11px] text-slate-500">
+                                                                {t?.last_viewed_at ? `ดูล่าสุด ${fmtPingAgo(t.last_viewed_at)}` : 'ไม่มีคนดู'}
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-2.5 px-3 text-center">
+                                                        {p.is_online && t ? (
+                                                            <span
+                                                                className={
+                                                                    t.actual_gap_sec > 0 && t.actual_gap_sec < 10
+                                                                        ? 'text-rose-400 font-bold'
+                                                                        : 'text-slate-200'
+                                                                }
+                                                            >
+                                                                {t.sync_interval_sec}s / {t.actual_gap_sec}s
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-slate-600">-</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-2.5 px-3 text-right">
+                                                        <span
+                                                            className={
+                                                                (t?.req_bytes ?? 0) > 4096
+                                                                    ? 'text-rose-400 font-bold'
+                                                                    : 'text-slate-200'
+                                                            }
+                                                        >
+                                                            {t ? `${(t.req_bytes / 1024).toFixed(2)} KB` : '-'}
+                                                        </span>
+                                                    </td>
+                                                    <td className="py-2.5 px-3 text-right text-slate-300">
+                                                        {t ? `${(t.res_bytes / 1024).toFixed(2)} KB` : '-'}
+                                                    </td>
+                                                    <td className="py-2.5 px-3 text-right text-slate-400">
+                                                        {t ? `${(t.stored_bytes / 1024).toFixed(2)} KB` : '-'}
+                                                    </td>
+                                                    <td className="py-2.5 px-3 text-right text-slate-300">
+                                                        {t && t.syncs_last_60m > 0
+                                                            ? `${t.syncs_last_60m}x (${t.kb_last_60m} KB)`
+                                                            : '-'}
+                                                    </td>
+                                                    <td className="py-2.5 px-3 text-right text-cyan-300">
+                                                        {t ? `${fmtNum(t.est_monthly_mb, 1)} MB` : '-'}
+                                                    </td>
+                                                    <td className="py-2.5 px-3 font-sans">
+                                                        {hasAnom ? (
+                                                            <div className="flex flex-col gap-1">
+                                                                {t!.anomalies.map((a, i) => (
+                                                                    <span
+                                                                        key={i}
+                                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                                                                    >
+                                                                        <AlertTriangle className="h-2.5 w-2.5" />
+                                                                        {a}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        ) : p.is_online ? (
+                                                            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
+                                                                <CheckCircle2 className="h-3 w-3" />
+                                                                ปกติ
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-[11px] text-slate-500">Offline</span>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Detail Inspector Modal */}
             {inspectingPort && (

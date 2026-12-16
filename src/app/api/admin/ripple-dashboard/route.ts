@@ -38,7 +38,7 @@ export async function GET() {
             { data: licenseRows },
         ] = await Promise.all([
             supabase.from('products').select('*').eq('product_key', 'SMART-RIPPLE-01').maybeSingle(),
-            supabase.from('farm_port_status').select('port_number, system_code, last_ping, updated_at').like('port_number', 'rp_state_%'),
+            supabase.from('farm_port_status').select('port_number, system_code, last_ping, last_viewed_at, updated_at').like('port_number', 'rp_state_%'),
             supabase.from('farm_port_status').select('port_number, system_code, updated_at').like('port_number', 'rp_cmd_%'),
             supabase.from('admin_test_ports').select('account_number'),
             supabase
@@ -91,29 +91,36 @@ export async function GET() {
         }
 
         // Map rp_state_ and rp_cmd_ by port
-        const stateByPort = new Map<string, { state: any; last_ping: string | null }>();
+        const stateByPort = new Map<string, { state: any; last_ping: string | null; last_viewed_at: string | null; stored_bytes: number }>();
         (rpStateRows || []).forEach((row: any) => {
             const port = String(row.port_number || '').replace(/^rp_state_/, '').trim();
             if (!port) return;
             let parsed: any = null;
-            if (row.system_code) {
-                try { parsed = JSON.parse(row.system_code); } catch { parsed = null; }
+            const rawStr = typeof row.system_code === 'string' ? row.system_code : '';
+            if (rawStr) {
+                try { parsed = JSON.parse(rawStr); } catch { parsed = null; }
             }
             stateByPort.set(port, {
                 state: parsed,
                 last_ping: parsed?.last_ping || row.last_ping || row.updated_at || null,
+                last_viewed_at: row.last_viewed_at || null,
+                stored_bytes: Buffer.byteLength(rawStr, 'utf8'),
             });
         });
 
-        const cmdByPort = new Map<string, any>();
+        const cmdByPort = new Map<string, { cmd: any; stored_bytes: number }>();
         (rpCmdRows || []).forEach((row: any) => {
             const port = String(row.port_number || '').replace(/^rp_cmd_/, '').trim();
             if (!port) return;
             let parsed: any = null;
-            if (row.system_code) {
-                try { parsed = JSON.parse(row.system_code); } catch { parsed = null; }
+            const rawStr = typeof row.system_code === 'string' ? row.system_code : '';
+            if (rawStr) {
+                try { parsed = JSON.parse(rawStr); } catch { parsed = null; }
             }
-            cmdByPort.set(port, parsed);
+            cmdByPort.set(port, {
+                cmd: parsed,
+                stored_bytes: Buffer.byteLength(rawStr, 'utf8'),
+            });
         });
 
         // Collect all Ripple ports (both licensed and live-synced)
@@ -137,17 +144,104 @@ export async function GET() {
         }
 
         const nowMs = Date.now();
+        const curSlot = Math.floor(nowMs / 300000);
+        const minSlot = curSlot - 11;
+        const fleetTimelineMap = new Map<number, { reqs: number; bytes: number }>();
+        for (let s = minSlot; s <= curSlot; s++) {
+            fleetTimelineMap.set(s, { reqs: 0, bytes: 0 });
+        }
+
+        let totalDbBytes = 0;
+        let fleetActiveViewers = 0;
+        let fleetOnlineCount = 0;
+        let fleetReqLast60m = 0;
+        let fleetBytesLast60m = 0;
+        let fleetReqPerMin = 0;
+        let fleetBytesPerMin = 0;
+        let fleetSupabaseEgressBytesPerMin = 0;
+        let fleetAnomalyPorts = 0;
+
         const ports = allPortList.map((port) => {
             const lic = rippleLicenseByPort.get(port) || null;
             const prof = lic?.user_id ? profileMap.get(String(lic.user_id)) : null;
             const stWrap = stateByPort.get(port);
             const st = stWrap?.state || null;
-            const cmd = cmdByPort.get(port) || null;
+            const cmdWrap = cmdByPort.get(port);
+            const cmd = cmdWrap?.cmd || null;
 
             const lastPing = stWrap?.last_ping || null;
-            const expectedIntervalSec = Number(st?.sync_interval_sec || 20);
+            const lastViewedAt = stWrap?.last_viewed_at || null;
+            const storedBytes = (stWrap?.stored_bytes || 0) + (cmdWrap?.stored_bytes || 0);
+            totalDbBytes += storedBytes;
+
+            const expectedIntervalSec = Number(st?.sync_interval_sec || 60);
             const onlineThresholdMs = Math.max(45000, (expectedIntervalSec + 60) * 1000);
             const isOnline = lastPing ? (nowMs - new Date(lastPing).getTime()) < onlineThresholdMs : false;
+            const viewerActive = lastViewedAt ? (nowMs - new Date(lastViewedAt).getTime()) < 60000 : false;
+
+            if (isOnline) fleetOnlineCount++;
+            if (viewerActive) fleetActiveViewers++;
+
+            // Telemetry extraction
+            const tel = st?._telemetry || null;
+            const reqBytes = Number(tel?.req_bytes || (st ? Math.min(2400, Math.round((stWrap?.stored_bytes || 0) * 0.65)) : 0));
+            const resBytes = Number(tel?.res_bytes || (cmdWrap?.stored_bytes ? cmdWrap.stored_bytes + 120 : 220));
+            const actualGapSec = Number(tel?.actual_gap_sec || expectedIntervalSec);
+            const rawBuckets: any[] = Array.isArray(tel?.buckets) ? tel.buckets : [];
+
+            let syncsLast60m = 0;
+            let bytesLast60m = 0;
+            rawBuckets.forEach((b) => {
+                if (Array.isArray(b) && b.length >= 4) {
+                    const slot = Number(b[0]);
+                    if (slot >= minSlot && slot <= curSlot) {
+                        const c = Number(b[1] || 0);
+                        const bTotal = Number(b[2] || 0) + Number(b[3] || 0);
+                        syncsLast60m += c;
+                        bytesLast60m += bTotal;
+                        const existing = fleetTimelineMap.get(slot);
+                        if (existing) {
+                            existing.reqs += c;
+                            existing.bytes += bTotal;
+                        }
+                    }
+                }
+            });
+
+            fleetReqLast60m += syncsLast60m;
+            fleetBytesLast60m += bytesLast60m;
+
+            // Current rate calculation (req/min & bytes/min)
+            const effIntervalSec = Math.max(3, viewerActive ? Math.min(expectedIntervalSec, 15) : expectedIntervalSec);
+            const eaReqPerMin = isOnline ? 60 / effIntervalSec : 0;
+            const uiPollPerMin = viewerActive ? 12 : 0; // Smart UI polls /control every 5s when open
+            const portReqPerMin = eaReqPerMin + uiPollPerMin;
+            const portVercelBytesPerMin =
+                eaReqPerMin * (reqBytes + resBytes) +
+                uiPollPerMin * ((stWrap?.stored_bytes || 2000) + 400);
+            const portSupaEgressBytesPerMin =
+                eaReqPerMin * ((stWrap?.stored_bytes || 2000) + (cmdWrap?.stored_bytes || 400)) +
+                uiPollPerMin * ((stWrap?.stored_bytes || 2000) + (cmdWrap?.stored_bytes || 400));
+
+            fleetReqPerMin += portReqPerMin;
+            fleetBytesPerMin += portVercelBytesPerMin;
+            fleetSupabaseEgressBytesPerMin += portSupaEgressBytesPerMin;
+
+            // 22 trading days/month = 528 hours = 31,680 minutes
+            const MARKET_MINUTES_PER_MONTH = 31680;
+            const estMonthlyMb = Number(((portSupaEgressBytesPerMin * MARKET_MINUTES_PER_MONTH) / (1024 * 1024)).toFixed(2));
+
+            const trafficAnomalies: string[] = [];
+            if (isOnline && reqBytes > 4096) {
+                trafficAnomalies.push(`Payload บวม (${(reqBytes / 1024).toFixed(1)} KB)`);
+            }
+            if (isOnline && actualGapSec > 0 && actualGapSec < 10 && syncsLast60m > 60) {
+                trafficAnomalies.push(`ส่งถี่ผิดปกติ (${actualGapSec}s)`);
+            }
+            if ((stWrap?.stored_bytes || 0) > 12288) {
+                trafficAnomalies.push(`DB Row ใหญ่ (${((stWrap?.stored_bytes || 0) / 1024).toFixed(1)} KB)`);
+            }
+            if (trafficAnomalies.length > 0) fleetAnomalyPorts++;
 
             const mainAccType = accTypeByPort.get(port);
             let currency = String(st?.currency || mainAccType || productCurrency || 'USC').toUpperCase();
@@ -270,6 +364,21 @@ export async function GET() {
                     total_trades: totalTrades,
                     avg_duration_sec: rawHistory.length > 0 ? Math.round(totalDuration / rawHistory.length) : 0,
                 },
+                telemetry: {
+                    viewer_active: viewerActive,
+                    last_viewed_at: lastViewedAt,
+                    sync_interval_sec: expectedIntervalSec,
+                    actual_gap_sec: actualGapSec,
+                    req_bytes: reqBytes,
+                    res_bytes: resBytes,
+                    stored_bytes: storedBytes,
+                    syncs_last_60m: syncsLast60m,
+                    kb_last_60m: Number((bytesLast60m / 1024).toFixed(2)),
+                    est_req_per_min: Number(portReqPerMin.toFixed(2)),
+                    est_monthly_mb: estMonthlyMb,
+                    anomalies: trafficAnomalies,
+                    has_live_telemetry: Boolean(tel),
+                },
             };
         });
 
@@ -280,6 +389,23 @@ export async function GET() {
             return b.balance - a.balance;
         });
 
+        const MARKET_MINUTES_PER_MONTH = 31680; // 22 market days * 24h * 60m
+        const timeline60m = Array.from(fleetTimelineMap.entries()).map(([slot, v]) => {
+            const dt = new Date(slot * 300000);
+            const label = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+            return {
+                slot,
+                label,
+                reqs: v.reqs,
+                kb: Number((v.bytes / 1024).toFixed(2)),
+            };
+        });
+
+        const projVercelInvocations = Math.round(fleetReqPerMin * MARKET_MINUTES_PER_MONTH);
+        const projVercelBandwidthMb = Number(((fleetBytesPerMin * MARKET_MINUTES_PER_MONTH) / (1024 * 1024)).toFixed(2));
+        const projSupabaseEgressMb = Number(((fleetSupabaseEgressBytesPerMin * MARKET_MINUTES_PER_MONTH) / (1024 * 1024)).toFixed(2));
+        const supabaseDbMb = Number((totalDbBytes / (1024 * 1024)).toFixed(3));
+
         return NextResponse.json({
             success: true,
             latest_version: latestVersion,
@@ -288,6 +414,29 @@ export async function GET() {
             acceptable_min_balance: acceptableMinBalance,
             product_currency: productCurrency,
             fetched_at: new Date().toISOString(),
+            traffic_summary: {
+                active_viewers: fleetActiveViewers,
+                online_ports: fleetOnlineCount,
+                req_last_60m: fleetReqLast60m,
+                kb_last_60m: Number((fleetBytesLast60m / 1024).toFixed(2)),
+                est_req_per_min: Number(fleetReqPerMin.toFixed(2)),
+                est_kb_per_min: Number((fleetBytesPerMin / 1024).toFixed(2)),
+                total_db_bytes: totalDbBytes,
+                anomaly_ports: fleetAnomalyPorts,
+                timeline_60m: timeline60m,
+                projected_monthly: {
+                    market_days: 22,
+                    vercel_invocations: projVercelInvocations,
+                    vercel_limit_hobby: 1000000,
+                    vercel_bandwidth_mb: projVercelBandwidthMb,
+                    vercel_bandwidth_limit_mb: 102400,
+                    supabase_egress_mb: projSupabaseEgressMb,
+                    supabase_egress_limit_free_mb: 5120,
+                    supabase_egress_limit_pro_mb: 256000,
+                    supabase_db_mb: supabaseDbMb,
+                    supabase_db_limit_free_mb: 500,
+                },
+            },
             ports,
         });
     } catch (err: any) {
