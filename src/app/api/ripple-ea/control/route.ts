@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { createSupabaseServerClient } from '@/lib/supabase-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,7 +91,32 @@ export async function POST(req: Request) {
             return NextResponse.json({ success: false, error: 'Missing port_number' }, { status: 400 });
         }
 
+        // Security: Verify authenticated session & port ownership (or admin)
+        const supabaseAuth = await createSupabaseServerClient();
+        const { data: { user } } = await supabaseAuth.auth.getUser();
+        if (!user) {
+            return NextResponse.json({ success: false, error: 'กรุณาเข้าสู่ระบบก่อนส่งคำสั่งควบคุมพอร์ต' }, { status: 401 });
+        }
+
         const supabase = getSupabaseAdmin();
+        const isOwner = user.email === 'juntarasate@gmail.com';
+        if (!isOwner) {
+            const [{ data: profile }, { data: userLicenses }] = await Promise.all([
+                supabase.from('profiles').select('role').eq('id', user.id).maybeSingle(),
+                supabase.from('licenses').select('account_number').eq('user_id', user.id),
+            ]);
+            const isAdmin = profile?.role === 'admin';
+            if (!isAdmin) {
+                const ownsPort = (userLicenses || []).some((lic: any) => {
+                    const accs = String(lic?.account_number || '').split(/[\s,]+/).filter(Boolean);
+                    return accs.includes(port);
+                });
+                if (!ownsPort) {
+                    return NextResponse.json({ success: false, error: 'คุณไม่มีสิทธิ์ควบคุมพอร์ตนี้' }, { status: 403 });
+                }
+            }
+        }
+
         const nowIso = new Date().toISOString();
 
         const { data: existingRow } = await supabase

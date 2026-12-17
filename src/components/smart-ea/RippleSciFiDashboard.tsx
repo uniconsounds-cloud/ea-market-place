@@ -170,7 +170,7 @@ export default function RippleSciFiDashboard({
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
     const [liveJitter, setLiveJitter] = useState<{ buy: number; sell: number }>({ buy: 0, sell: 0 });
     const [activeDrawer, setActiveDrawer] = useState<'control' | 'preset' | 'setting' | null>(null);
-    const [confirmAction, setConfirmAction] = useState<'CLOSE_BUY' | 'CLOSE_SELL' | 'CLOSE_ALL' | null>(null);
+    const [confirmAction, setConfirmAction] = useState<'PAUSE' | 'RESUME' | 'CLOSE_BUY' | 'CLOSE_SELL' | 'CLOSE_ALL' | null>(null);
     const [saving, setSaving] = useState(false);
     const [formInit, setFormInit] = useState(false);
     const [legViewMode, setLegViewMode] = useState<'chart' | 'table'>('chart');
@@ -1105,12 +1105,7 @@ export default function RippleSciFiDashboard({
                                     : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40'
                             )}
                             disabled={saving}
-                            onClick={() =>
-                                sendCommand(
-                                    { action: eaState?.paused ? 'RESUME' : 'PAUSE' },
-                                    eaState?.paused ? 'สั่งเริ่มรัน EA ต่อ (RESUME) แล้ว' : 'สั่งหยุดออกไม้ใหม่ชั่วคราว (PAUSE) แล้ว'
-                                )
-                            }
+                            onClick={() => setConfirmAction(eaState?.paused ? 'RESUME' : 'PAUSE')}
                         >
                             <span className="flex items-center gap-2">
                                 {eaState?.paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
@@ -2103,7 +2098,11 @@ export default function RippleSciFiDashboard({
                     <DialogHeader>
                         <DialogTitle className="text-sm font-bold text-rose-400 flex items-center gap-2">
                             <AlertTriangle className="w-4 h-4 shrink-0" />
-                            {confirmAction === 'CLOSE_BUY'
+                            {confirmAction === 'PAUSE'
+                                ? 'ยืนยันหยุดออกไม้ใหม่ชั่วคราว (PAUSE)?'
+                                : confirmAction === 'RESUME'
+                                ? 'ยืนยันกลับมาทำงานต่อ (RESUME)?'
+                                : confirmAction === 'CLOSE_BUY'
                                 ? 'ยืนยันปิดออเดอร์ฝั่ง BUY ทั้งหมด?'
                                 : confirmAction === 'CLOSE_SELL'
                                 ? 'ยืนยันปิดออเดอร์ฝั่ง SELL ทั้งหมด?'
@@ -2172,7 +2171,11 @@ export default function RippleSciFiDashboard({
                             onClick={() => {
                                 const act = confirmAction;
                                 setConfirmAction(null);
-                                if (act === 'CLOSE_BUY') {
+                                if (act === 'PAUSE') {
+                                    sendCommand({ action: 'PAUSE' }, 'สั่งหยุดออกไม้ใหม่ชั่วคราว (PAUSE) แล้ว');
+                                } else if (act === 'RESUME') {
+                                    sendCommand({ action: 'RESUME' }, 'สั่งเริ่มรัน EA ต่อ (RESUME) แล้ว');
+                                } else if (act === 'CLOSE_BUY') {
                                     sendCommand({ action: 'CLOSE_BUY' }, 'ส่งคำสั่งปิดฝั่ง BUY ทั้งหมดแล้ว');
                                 } else if (act === 'CLOSE_SELL') {
                                     sendCommand({ action: 'CLOSE_SELL' }, 'ส่งคำสั่งปิดฝั่ง SELL ทั้งหมดแล้ว');

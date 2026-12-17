@@ -174,12 +174,19 @@ export async function POST(req: Request) {
             }
         }
 
+        // Strip nested UI-only fields (scheduled_preset / active_preset) before sending flat JSON to MT5 EA
+        let eaWebConfig: any = null;
+        if (webConfig && typeof webConfig === 'object') {
+            const { scheduled_preset: _sp, active_preset: _ap, ...flatCfg } = webConfig;
+            eaWebConfig = flatCfg;
+        }
+
         const responsePayload = {
             success: true,
             sync_interval: adaptiveInterval,
             viewer_active: hasActiveViewer,
             timestamp: nowIso,
-            web_config: webConfig,
+            web_config: eaWebConfig,
         };
         const resBytes = Buffer.byteLength(JSON.stringify(responsePayload), 'utf8');
 
