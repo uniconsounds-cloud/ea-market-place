@@ -158,13 +158,10 @@ export default function RippleSciFiDashboard({
     const [formInit, setFormInit] = useState(false);
     const [legViewMode, setLegViewMode] = useState<'chart' | 'table'>('chart');
     const [hoveredLeg, setHoveredLeg] = useState<number | null>(null);
-    const toggleDrawer = (d: 'control' | 'setting' | 'rescue') =>
-        setActiveDrawer((prev) => (prev === d ? null : d));
-
-    // Editable remote settings
+    // Editable remote settings (defaults aligned with v1.09)
     const [lotSize, setLotSize] = useState('0.01');
     const [totalDist, setTotalDist] = useState('350');
-    const [spacingMode, setSpacingMode] = useState('0');
+    const [spacingMode, setSpacingMode] = useState('2');
     const [profitStart, setProfitStart] = useState('20');
     const [profitLock, setProfitLock] = useState('10');
     const [profitTrail, setProfitTrail] = useState('2');
@@ -173,11 +170,45 @@ export default function RippleSciFiDashboard({
     const [closeByLegSets, setCloseByLegSets] = useState(true);
     const [rescueSL, setRescueSL] = useState('15');
     const [rescueTimeout, setRescueTimeout] = useState('180');
-    const [trimGateMode, setTrimGateMode] = useState('0');
+    const [trimGateMode, setTrimGateMode] = useState('2');
     const [earlyStartUSD, setEarlyStartUSD] = useState('2000');
     const [earlyStopUSD, setEarlyStopUSD] = useState('1400');
     const [emergStartUSD, setEmergStartUSD] = useState('4000');
     const [emergStopUSD, setEmergStopUSD] = useState('3200');
+
+    const applyConfigToForm = useCallback((src: RippleActiveConfig | undefined | null) => {
+        if (!src) return;
+        if (src.lot_size !== undefined) setLotSize(String(src.lot_size));
+        if (src.total_distance_pts !== undefined) setTotalDist(String(src.total_distance_pts));
+        if (src.spacing_mode !== undefined) setSpacingMode(String(src.spacing_mode));
+        if (src.profit_start !== undefined) setProfitStart(String(src.profit_start));
+        if (src.profit_lock_start !== undefined) setProfitLock(String(src.profit_lock_start));
+        if (src.profit_trail_step !== undefined) setProfitTrail(String(src.profit_trail_step));
+        if (src.close_by_side !== undefined) setCloseBySide(Boolean(src.close_by_side));
+        if (src.close_by_basket !== undefined) setCloseByBasket(Boolean(src.close_by_basket));
+        if (src.close_by_leg_sets !== undefined) setCloseByLegSets(Boolean(src.close_by_leg_sets));
+        if (src.rescue_sl_usd !== undefined) setRescueSL(String(Math.abs(Number(src.rescue_sl_usd) || 15)));
+        if (src.rescue_timeout_min !== undefined) setRescueTimeout(String(src.rescue_timeout_min));
+        if (src.trim_gate_mode !== undefined) setTrimGateMode(String(src.trim_gate_mode));
+        if (src.early_start_usd !== undefined) setEarlyStartUSD(String(src.early_start_usd));
+        if (src.early_stop_usd !== undefined) setEarlyStopUSD(String(src.early_stop_usd));
+        if (src.emerg_start_usd !== undefined) setEmergStartUSD(String(src.emerg_start_usd));
+        if (src.emerg_stop_usd !== undefined) setEmergStopUSD(String(src.emerg_stop_usd));
+    }, []);
+
+    const toggleDrawer = (d: 'control' | 'setting' | 'rescue') => {
+        setActiveDrawer((prev) => {
+            const next = prev === d ? null : d;
+            if (next === 'setting' || next === 'rescue') {
+                const hasPending =
+                    Boolean(lastCmd?.command_seq) &&
+                    Number(lastCmd?.command_seq) > Number(eaState?.last_ack_seq || 0);
+                const liveSrc = (hasPending ? lastCmd : eaState?.active_config) || lastCmd;
+                applyConfigToForm(liveSrc);
+            }
+            return next;
+        });
+    };
 
     const fetchControl = useCallback(async () => {
         if (!port) return;
@@ -222,29 +253,14 @@ export default function RippleSciFiDashboard({
                 const src: RippleActiveConfig | undefined =
                     (hasPending ? data.command : st?.active_config) || data.command;
                 if (src) {
-                    if (src.lot_size !== undefined) setLotSize(String(src.lot_size));
-                    if (src.total_distance_pts !== undefined) setTotalDist(String(src.total_distance_pts));
-                    if (src.spacing_mode !== undefined) setSpacingMode(String(src.spacing_mode));
-                    if (src.profit_start !== undefined) setProfitStart(String(src.profit_start));
-                    if (src.profit_lock_start !== undefined) setProfitLock(String(src.profit_lock_start));
-                    if (src.profit_trail_step !== undefined) setProfitTrail(String(src.profit_trail_step));
-                    if (src.close_by_side !== undefined) setCloseBySide(Boolean(src.close_by_side));
-                    if (src.close_by_basket !== undefined) setCloseByBasket(Boolean(src.close_by_basket));
-                    if (src.close_by_leg_sets !== undefined) setCloseByLegSets(Boolean(src.close_by_leg_sets));
-                    if (src.rescue_sl_usd !== undefined) setRescueSL(String(Math.abs(Number(src.rescue_sl_usd) || 15)));
-                    if (src.rescue_timeout_min !== undefined) setRescueTimeout(String(src.rescue_timeout_min));
-                    if (src.trim_gate_mode !== undefined) setTrimGateMode(String(src.trim_gate_mode));
-                    if (src.early_start_usd !== undefined) setEarlyStartUSD(String(src.early_start_usd));
-                    if (src.early_stop_usd !== undefined) setEarlyStopUSD(String(src.early_stop_usd));
-                    if (src.emerg_start_usd !== undefined) setEmergStartUSD(String(src.emerg_start_usd));
-                    if (src.emerg_stop_usd !== undefined) setEmergStopUSD(String(src.emerg_stop_usd));
+                    applyConfigToForm(src);
                     setFormInit(true);
                 }
             }
         } catch {
             // silent retry on next interval
         }
-    }, [port, formInit, activeDrawer, onDetectedState]);
+    }, [port, formInit, activeDrawer, onDetectedState, applyConfigToForm]);
 
     useEffect(() => {
         fetchControl();
@@ -527,6 +543,13 @@ export default function RippleSciFiDashboard({
     const maxLegs = eaState?.max_legs || 16;
     const isMarketOpenNow = isMarketOpenForLive;
     const isWaitingForLive = Boolean(isOnline && isMarketOpenNow && syncIntervalSec > 30);
+    const lastPingMs = eaState?.last_ping ? new Date(eaState.last_ping).getTime() : 0;
+    const elapsedSincePingSec = lastPingMs > 0 ? Math.max(0, Math.floor((clockNow.getTime() - lastPingMs) / 1000)) : 0;
+    const waitRemainingSec = Math.max(0, syncIntervalSec - elapsedSincePingSec);
+    const waitProgressPct = syncIntervalSec > 0 ? Math.min(100, Math.max(4, Math.round((elapsedSincePingSec / syncIntervalSec) * 100))) : 50;
+    const waitCountdownLabel = waitRemainingSec > 0
+        ? `${String(Math.floor(waitRemainingSec / 60)).padStart(2, '0')}:${String(waitRemainingSec % 60).padStart(2, '0')}`
+        : 'SYNCING...';
     const remainingMarketPct = getGoldSessionRemainingPct(clockNow);
     const needsUpdate = Boolean(
         eaState?.ea_version && compareVersions(latestVersion, eaState.ea_version) > 0
@@ -710,16 +733,21 @@ export default function RippleSciFiDashboard({
                             )}
                             {isMarketOpenNow ? (
                                 isWaitingForLive ? (
-                                    <span
-                                        title="กำลังแสดงข้อมูลรอบล่าสุด — รอ EA ซิงค์รอบถัดไปเพื่อสลับเข้าโหมดดูสดทุก 15 วินาที"
-                                        className="inline-flex items-center gap-1.5 rounded bg-cyan-500/15 border border-cyan-500/40 px-2 py-0.5 text-[10px] font-bold text-cyan-300"
+                                    <div
+                                        title={`Switching to 15s live feed on next EA ping (${waitCountdownLabel})`}
+                                        className="flex flex-col gap-0.5 rounded bg-cyan-950/60 border border-cyan-500/40 px-2 py-0.5 min-w-[116px]"
                                     >
-                                        <span className="relative flex h-2 w-2">
-                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-                                            <span className="relative inline-flex rounded-full h-2 w-2 bg-cyan-400" />
-                                        </span>
-                                        รอสัญญาณสดจาก EA...
-                                    </span>
+                                        <div className="flex items-center justify-between gap-2 text-[9.5px] font-bold leading-none">
+                                            <span className="text-cyan-300 tracking-wide">LIVE SYNC</span>
+                                            <span className="text-cyan-200 tabular-nums">{waitCountdownLabel}</span>
+                                        </div>
+                                        <div className="h-1 w-full rounded-full bg-slate-800/90 overflow-hidden">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-sky-300 to-emerald-400 transition-all duration-1000 animate-pulse"
+                                                style={{ width: `${waitProgressPct}%` }}
+                                            />
+                                        </div>
+                                    </div>
                                 ) : isLive15sMode ? (
                                     <span
                                         title="เชื่อมต่อสัญญาณสดแล้ว — อัปเดตจาก EA ทุก 15 วินาที"
