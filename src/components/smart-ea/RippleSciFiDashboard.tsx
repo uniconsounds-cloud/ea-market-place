@@ -21,14 +21,19 @@ import { toast } from 'sonner';
 import {
     Activity,
     AlertTriangle,
+    Calendar,
     CheckCircle2,
     ChevronDown,
+    Clock,
     Loader2,
+    Lock,
     Pause,
     Play,
     RefreshCw,
+    Rocket,
     ShieldAlert,
     Sliders,
+    Unlock,
     Wifi,
     WifiOff,
     Zap,
@@ -52,6 +57,7 @@ export interface RippleActiveConfig {
     close_by_side?: boolean;
     close_by_basket?: boolean;
     close_by_leg_sets?: boolean;
+    close_pos_leg1?: boolean;
     rescue_sl_usd?: number;
     rescue_timeout_min?: number;
     trim_gate_mode?: number;
@@ -59,6 +65,17 @@ export interface RippleActiveConfig {
     early_stop_usd?: number;
     emerg_start_usd?: number;
     emerg_stop_usd?: number;
+}
+
+export type RipplePresetId = 'SAFE_STANDARD' | 'TURBO_VOLATILITY' | 'NEWS_GUARD' | 'CUSTOM';
+
+export interface ScheduledPresetInfo {
+    preset: 'TURBO_VOLATILITY' | 'NEWS_GUARD';
+    start_at: string;
+    end_at: string | null;
+    duration_min: number | null;
+    started: boolean;
+    revert_config?: Partial<RippleActiveConfig>;
 }
 
 export interface RippleEAState {
@@ -147,17 +164,35 @@ export default function RippleSciFiDashboard({
         eaStateRef.current = eaState;
     }, [eaState]);
     const [lastCmd, setLastCmd] = useState<any>(null);
-    const [latestVersion, setLatestVersion] = useState<string>('1.09');
+    const [latestVersion, setLatestVersion] = useState<string>('1.10');
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
     const [minBalanceInfo, setMinBalanceInfo] = useState<{ min: number; acc: number; tolPct: number }>({ min: 0, acc: 0, tolPct: 25 });
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
     const [liveJitter, setLiveJitter] = useState<{ buy: number; sell: number }>({ buy: 0, sell: 0 });
-    const [activeDrawer, setActiveDrawer] = useState<'control' | 'setting' | 'rescue' | null>(null);
+    const [activeDrawer, setActiveDrawer] = useState<'control' | 'preset' | 'setting' | null>(null);
     const [confirmAction, setConfirmAction] = useState<'CLOSE_BUY' | 'CLOSE_SELL' | 'CLOSE_ALL' | null>(null);
     const [saving, setSaving] = useState(false);
     const [formInit, setFormInit] = useState(false);
     const [legViewMode, setLegViewMode] = useState<'chart' | 'table'>('chart');
     const [hoveredLeg, setHoveredLeg] = useState<number | null>(null);
+
+    // Preset & Customize UI states
+    const [selectedPresetDraft, setSelectedPresetDraft] = useState<'SAFE_STANDARD' | 'TURBO_VOLATILITY' | 'NEWS_GUARD'>('SAFE_STANDARD');
+    const [presetTimingMode, setPresetTimingMode] = useState<'now' | 'schedule'>('now');
+    const [presetDurationMin, setPresetDurationMin] = useState<number>(120); // 0 = unlimited (for TURBO only)
+    const [presetStartLocal, setPresetStartLocal] = useState<string>(() => {
+        const d = new Date(Date.now() + 15 * 60000);
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    });
+    const [confirmPresetDialog, setConfirmPresetDialog] = useState<boolean>(false);
+    const [showCustomize, setShowCustomize] = useState<boolean>(false);
+    const [showRescueCustomize, setShowRescueCustomize] = useState<boolean>(false);
+    const [confirmSaveCustom, setConfirmSaveCustom] = useState<boolean>(false);
+
+    const localTimeZone = typeof Intl !== 'undefined'
+        ? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local')
+        : 'Local';
     // Editable remote settings (defaults aligned with v1.09)
     const [lotSize, setLotSize] = useState('0.01');
     const [totalDist, setTotalDist] = useState('350');
@@ -196,10 +231,12 @@ export default function RippleSciFiDashboard({
         if (src.emerg_stop_usd !== undefined) setEmergStopUSD(String(src.emerg_stop_usd));
     }, []);
 
-    const toggleDrawer = (d: 'control' | 'setting' | 'rescue') => {
+    const toggleDrawer = (d: 'control' | 'preset' | 'setting') => {
         setActiveDrawer((prev) => {
             const next = prev === d ? null : d;
-            if (next === 'setting' || next === 'rescue') {
+            if (next === 'setting') {
+                setShowCustomize(false);
+                setShowRescueCustomize(false);
                 const hasPending =
                     Boolean(lastCmd?.command_seq) &&
                     Number(lastCmd?.command_seq) > Number(eaState?.last_ack_seq || 0);
@@ -249,7 +286,7 @@ export default function RippleSciFiDashboard({
                 Boolean(data.command?.command_seq) &&
                 Number(data.command.command_seq) > Number(st?.last_ack_seq || 0);
 
-            if (!formInit || (activeDrawer !== 'setting' && activeDrawer !== 'rescue' && !hasPending)) {
+            if (!formInit || (activeDrawer !== 'setting' && !hasPending)) {
                 const src: RippleActiveConfig | undefined =
                     (hasPending ? data.command : st?.active_config) || data.command;
                 if (src) {
@@ -519,10 +556,141 @@ export default function RippleSciFiDashboard({
                 early_stop_usd: safeEarlyStop,
                 emerg_start_usd: safeEmergStart,
                 emerg_stop_usd: safeEmergStop,
+                active_preset: 'CUSTOM',
+                scheduled_preset: null,
                 action: '',
             },
-            'บันทึกค่า Ripple EA ส่งไปยัง MT5 แล้ว (รอ EA ยืนยันรอบถัดไป)'
+            'บันทึกค่า Customize ส่งไปยัง MT5 แล้ว (โหมดเปลี่ยนเป็น CUSTOM)'
         );
+        setConfirmSaveCustom(false);
+        setShowCustomize(false);
+        setShowRescueCustomize(false);
+        setActiveDrawer(null);
+    };
+
+    const isV110OrHigher = Boolean(eaState?.ea_version && compareVersions(eaState.ea_version, '1.10') >= 0);
+
+    const activePresetId: RipplePresetId = (() => {
+        if (lastCmd?.active_preset) return lastCmd.active_preset as RipplePresetId;
+        if (eaState?.paused) return 'NEWS_GUARD';
+        if (eaState?.active_config?.close_pos_leg1) return 'TURBO_VOLATILITY';
+        return 'SAFE_STANDARD';
+    })();
+
+    const scheduledPreset: ScheduledPresetInfo | null = lastCmd?.scheduled_preset || null;
+
+    const formatLocalTime = (iso: string | null | undefined) => {
+        if (!iso) return '-';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return '-';
+        return d.toLocaleString('th-TH', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+    };
+
+    const formatCountdownMs = (targetIso: string | null | undefined) => {
+        if (!targetIso) return null;
+        const diffSec = Math.max(0, Math.floor((new Date(targetIso).getTime() - clockNow.getTime()) / 1000));
+        if (diffSec <= 0) return 'กำลังคืนค่า...';
+        const h = Math.floor(diffSec / 3600);
+        const m = Math.floor((diffSec % 3600) / 60);
+        const s = diffSec % 60;
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    };
+
+    const handleApplyPresetConfirmed = () => {
+        const safeRevertConfig = {
+            paused: false,
+            close_pos_leg1: false,
+            spacing_mode: 2,
+            total_distance_pts: 350,
+            profit_start: 20,
+            profit_lock_start: 10,
+            profit_trail_step: 2,
+            rescue_sl_usd: 15,
+            rescue_timeout_min: 180,
+            trim_gate_mode: 2,
+        };
+
+        if (selectedPresetDraft === 'SAFE_STANDARD') {
+            sendCommand(
+                {
+                    ...safeRevertConfig,
+                    active_preset: 'SAFE_STANDARD',
+                    scheduled_preset: null,
+                    action: eaState?.paused ? 'RESUME' : '',
+                },
+                'สลับเป็นโหมด SAFE STANDARD เรียบร้อยแล้ว'
+            );
+            setConfirmPresetDialog(false);
+            setActiveDrawer(null);
+            return;
+        }
+
+        const maxMin = selectedPresetDraft === 'NEWS_GUARD' ? 480 : 1440;
+        const isUnlimited = selectedPresetDraft === 'TURBO_VOLATILITY' && presetDurationMin === 0;
+        const clampedMin = isUnlimited ? null : Math.max(15, Math.min(maxMin, Math.round(presetDurationMin || 120)));
+
+        const nowMs = Date.now();
+        let startMs = nowMs;
+        if (presetTimingMode === 'schedule' && presetStartLocal) {
+            const parsed = new Date(presetStartLocal).getTime();
+            if (Number.isFinite(parsed) && parsed > nowMs + 30000) {
+                startMs = parsed;
+            }
+        }
+        const isImmediate = startMs <= nowMs + 30000;
+        const startIso = new Date(startMs).toISOString();
+        const endIso = clampedMin ? new Date(startMs + clampedMin * 60000).toISOString() : null;
+
+        const scheduleObj: ScheduledPresetInfo | null =
+            (!isImmediate || endIso !== null)
+                ? {
+                      preset: selectedPresetDraft,
+                      start_at: startIso,
+                      end_at: endIso,
+                      duration_min: clampedMin,
+                      started: isImmediate,
+                      revert_config: safeRevertConfig,
+                  }
+                : null;
+
+        if (!isImmediate) {
+            sendCommand(
+                {
+                    scheduled_preset: scheduleObj,
+                    action: '',
+                },
+                `ตั้งเวลาล่วงหน้า ${selectedPresetDraft === 'TURBO_VOLATILITY' ? 'TURBO / VOLATILITY' : 'NEWS GUARD'} เรียบร้อยแล้ว`
+            );
+        } else if (selectedPresetDraft === 'TURBO_VOLATILITY') {
+            sendCommand(
+                {
+                    ...safeRevertConfig,
+                    close_pos_leg1: true,
+                    active_preset: 'TURBO_VOLATILITY',
+                    scheduled_preset: scheduleObj,
+                    action: eaState?.paused ? 'RESUME' : '',
+                },
+                'เปิดโหมด TURBO / VOLATILITY แล้ว (รอ EA ยืนยันรอบถัดไป)'
+            );
+        } else {
+            sendCommand(
+                {
+                    paused: true,
+                    active_preset: 'NEWS_GUARD',
+                    scheduled_preset: scheduleObj,
+                    action: 'PAUSE',
+                },
+                'เปิดโหมด NEWS GUARD (หยุดออกไม้ใหม่ชั่วคราว) แล้ว'
+            );
+        }
+
+        setConfirmPresetDialog(false);
         setActiveDrawer(null);
     };
 
@@ -803,16 +971,63 @@ export default function RippleSciFiDashboard({
                         </div>
 
                         <div className="rounded-lg px-2 py-1 bg-black/45 border border-slate-800 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] min-w-0">
-                            <span className="text-slate-400 shrink-0">MODE:</span>
-                            <span className={`font-bold truncate ${eaState?.paused ? 'text-amber-400' : 'text-emerald-400'}`}>
-                                {eaState?.paused ? 'หยุดชั่วคราว' : 'ทำงานปกติ'}
+                            <span className="text-slate-400 shrink-0">PRESET:</span>
+                            <span
+                                className={cn(
+                                    'font-bold truncate',
+                                    activePresetId === 'TURBO_VOLATILITY'
+                                        ? 'text-amber-300'
+                                        : activePresetId === 'NEWS_GUARD'
+                                        ? 'text-rose-300'
+                                        : activePresetId === 'CUSTOM'
+                                        ? 'text-purple-300'
+                                        : 'text-emerald-400'
+                                )}
+                            >
+                                {activePresetId === 'TURBO_VOLATILITY'
+                                    ? 'TURBO'
+                                    : activePresetId === 'NEWS_GUARD'
+                                    ? 'NEWS GUARD'
+                                    : activePresetId === 'CUSTOM'
+                                    ? 'CUSTOM'
+                                    : 'SAFE STD'}
+                                {scheduledPreset?.started && scheduledPreset.end_at
+                                    ? ` (${formatCountdownMs(scheduledPreset.end_at)})`
+                                    : ''}
                             </span>
                         </div>
                     </div>
+
+                    {/* Scheduled Preset Queue Banner (Local Timezone) */}
+                    {scheduledPreset && !scheduledPreset.started && (
+                        <div className="rounded-lg px-2.5 py-1.5 bg-cyan-950/50 border border-cyan-500/40 flex items-center justify-between gap-2 text-[10px] sm:text-[11px]">
+                            <span className="text-cyan-200 flex items-center gap-1.5 truncate">
+                                <Calendar className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                <span className="truncate">
+                                    ตั้งเวลาไว้:{' '}
+                                    <strong className="text-amber-300">
+                                        {scheduledPreset.preset === 'TURBO_VOLATILITY' ? 'TURBO / VOLATILITY' : 'NEWS GUARD'}
+                                    </strong>{' '}
+                                    เริ่ม {formatLocalTime(scheduledPreset.start_at)}
+                                    {scheduledPreset.end_at ? ` – ${formatLocalTime(scheduledPreset.end_at)}` : ' (เปิดยาว)'}
+                                </span>
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSelectedPresetDraft('SAFE_STANDARD');
+                                    setConfirmPresetDialog(true);
+                                }}
+                                className="shrink-0 text-[10px] text-rose-300 hover:text-rose-200 underline font-bold"
+                            >
+                                ยกเลิก
+                            </button>
+                        </div>
+                    )}
                 </div>
             </div>
 
-            {/* 3-Button Action Bar (Matched to Vortex: Control, Setting, Rescue) */}
+            {/* 3-Button Action Bar (Control | Preset | Setting) */}
             <div className="rounded-xl border border-cyan-500/30 bg-[#060c1a]/90 shadow-[0_0_20px_rgba(6,182,212,0.08)] overflow-hidden">
                 <div className="grid grid-cols-3 gap-1.5 p-1.5 sm:p-2">
                     {/* Button 1: Control */}
@@ -836,7 +1051,28 @@ export default function RippleSciFiDashboard({
                         />
                     </button>
 
-                    {/* Button 2: Setting */}
+                    {/* Button 2: Preset */}
+                    <button
+                        type="button"
+                        onClick={() => toggleDrawer('preset')}
+                        className={cn(
+                            'flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-mono text-xs sm:text-sm font-bold transition-all border',
+                            activeDrawer === 'preset'
+                                ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.25)] active:scale-95'
+                                : 'bg-slate-900/80 hover:bg-slate-800/80 border-slate-800 text-slate-300 active:scale-95'
+                        )}
+                    >
+                        <Rocket className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate">Preset</span>
+                        <ChevronDown
+                            className={cn(
+                                'w-3.5 h-3.5 text-amber-400/80 transition-transform duration-200 shrink-0',
+                                activeDrawer === 'preset' && 'rotate-180'
+                            )}
+                        />
+                    </button>
+
+                    {/* Button 3: Setting (Customize) */}
                     <button
                         type="button"
                         onClick={() => toggleDrawer('setting')}
@@ -853,27 +1089,6 @@ export default function RippleSciFiDashboard({
                             className={cn(
                                 'w-3.5 h-3.5 text-cyan-400/80 transition-transform duration-200 shrink-0',
                                 activeDrawer === 'setting' && 'rotate-180'
-                            )}
-                        />
-                    </button>
-
-                    {/* Button 3: Rescue */}
-                    <button
-                        type="button"
-                        onClick={() => toggleDrawer('rescue')}
-                        className={cn(
-                            'flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 font-mono text-xs sm:text-sm font-bold transition-all border',
-                            activeDrawer === 'rescue'
-                                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.25)] active:scale-95'
-                                : 'bg-slate-900/80 hover:bg-slate-800/80 border-slate-800 text-slate-300 active:scale-95'
-                        )}
-                    >
-                        <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">Rescue</span>
-                        <ChevronDown
-                            className={cn(
-                                'w-3.5 h-3.5 text-cyan-400/80 transition-transform duration-200 shrink-0',
-                                activeDrawer === 'rescue' && 'rotate-180'
                             )}
                         />
                     </button>
@@ -949,119 +1164,396 @@ export default function RippleSciFiDashboard({
                     </div>
                 )}
 
-                {/* Collapsible Panel 2: Setting */}
-                {activeDrawer === 'setting' && (
-                    <div className="p-3 sm:p-4 border-t border-cyan-500/20 space-y-3 font-mono bg-[#081022]">
-                        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                            <span className="text-xs sm:text-sm font-bold text-cyan-300 flex items-center gap-1.5">
-                                <Zap className="w-4 h-4" /> GRID &amp; PROFIT SETTINGS (2-WAY SYNC)
+                {/* Collapsible Panel 2: Smart Presets (with Timed & Scheduled Local Timezone) */}
+                {activeDrawer === 'preset' && (
+                    <div className="p-3 sm:p-4 border-t border-amber-500/25 space-y-3 font-mono bg-[#081022]">
+                        <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                            <span className="text-xs sm:text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                                <Rocket className="w-4 h-4" /> SMART PRESET MODES
                             </span>
-                            <span className="text-[10px] text-slate-400">ส่งค่าไปยัง MT5 ทันที</span>
+                            <span className="text-[10px] text-slate-400">
+                                โหมดปัจจุบัน:{' '}
+                                <strong className="text-cyan-300">{activePresetId}</strong>
+                            </span>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Lot Size</Label>
-                                <Input type="number" step="0.01" value={lotSize} onChange={(e) => setLotSize(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Total Dist (pts)</Label>
-                                <Input type="number" value={totalDist} onChange={(e) => setTotalDist(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
-                            </div>
-                            <div className="col-span-2">
-                                <Label className="text-[11px] text-slate-400">Spacing Mode</Label>
-                                <select value={spacingMode} onChange={(e) => setSpacingMode(e.target.value)} className="w-full h-8 rounded-md bg-slate-950 border border-slate-700 text-slate-100 px-2 mt-1 text-xs">
-                                    {SPACING_MODES.map((m) => (
-                                        <option key={m.value} value={m.value}>{m.label}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Profit Start ($)</Label>
-                                <Input type="number" value={profitStart} onChange={(e) => setProfitStart(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Profit Lock ($)</Label>
-                                <Input type="number" value={profitLock} onChange={(e) => setProfitLock(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Trail Step ($)</Label>
-                                <Input type="number" value={profitTrail} onChange={(e) => setProfitTrail(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
-                            </div>
+                        {/* 3 Preset Cards */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {/* Preset 1: SAFE STANDARD */}
+                            <button
+                                type="button"
+                                onClick={() => setSelectedPresetDraft('SAFE_STANDARD')}
+                                className={cn(
+                                    'text-left rounded-xl p-3 border transition-all space-y-1',
+                                    selectedPresetDraft === 'SAFE_STANDARD'
+                                        ? 'bg-emerald-950/40 border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.2)]'
+                                        : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
+                                )}
+                            >
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="text-xs font-bold text-emerald-300">SAFE STANDARD</span>
+                                    {activePresetId === 'SAFE_STANDARD' && (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                            ใช้งานอยู่
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-[10px] font-sans text-slate-400 leading-relaxed">
+                                    ค่ามาตรฐาน 24 ชม. (Smart One-Way Rescue + LINEAR 350 + SL 15) แกร่งสุดทุกสภาพตลาด
+                                </p>
+                            </button>
+
+                            {/* Preset 2: TURBO / VOLATILITY */}
+                            <button
+                                type="button"
+                                disabled={!isV110OrHigher}
+                                onClick={() => {
+                                    setSelectedPresetDraft('TURBO_VOLATILITY');
+                                    if (presetDurationMin > 1440) setPresetDurationMin(120);
+                                }}
+                                className={cn(
+                                    'text-left rounded-xl p-3 border transition-all space-y-1',
+                                    !isV110OrHigher
+                                        ? 'bg-slate-900/40 border-slate-800 opacity-60 cursor-not-allowed'
+                                        : selectedPresetDraft === 'TURBO_VOLATILITY'
+                                        ? 'bg-amber-950/40 border-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
+                                        : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
+                                )}
+                            >
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="text-xs font-bold text-amber-300">TURBO / VOLATILITY</span>
+                                    {!isV110OrHigher ? (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                                            ต้อง v1.10+
+                                        </span>
+                                    ) : activePresetId === 'TURBO_VOLATILITY' ? (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                                            ใช้งานอยู่
+                                        </span>
+                                    ) : null}
+                                </div>
+                                <p className="text-[10px] font-sans text-slate-400 leading-relaxed">
+                                    เร่งเก็บรอบช่วงตลาดสวิง/ผันผวนสูง (เปิด PosLegs+Leg1 ร่วมกับเกราะ One-Way Rescue)
+                                </p>
+                            </button>
+
+                            {/* Preset 3: NEWS GUARD */}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSelectedPresetDraft('NEWS_GUARD');
+                                    if (presetDurationMin === 0 || presetDurationMin > 480) setPresetDurationMin(60);
+                                }}
+                                className={cn(
+                                    'text-left rounded-xl p-3 border transition-all space-y-1',
+                                    selectedPresetDraft === 'NEWS_GUARD'
+                                        ? 'bg-rose-950/40 border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.2)]'
+                                        : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
+                                )}
+                            >
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="text-xs font-bold text-rose-300">NEWS GUARD</span>
+                                    {activePresetId === 'NEWS_GUARD' && (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                                            ใช้งานอยู่
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-[10px] font-sans text-slate-400 leading-relaxed">
+                                    หยุดออกไม้ใหม่ชั่วคราวช่วงข่าวแรง (ยังปิดรวบไม้เดิมปกติ) แล้ว Auto-Resume อัตโนมัติ
+                                </p>
+                            </button>
                         </div>
 
-                        <div className="flex flex-wrap gap-4 text-xs pt-1">
-                            <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input type="checkbox" checked={closeBySide} onChange={(e) => setCloseBySide(e.target.checked)} />
-                                Close by Side
-                            </label>
-                            <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input type="checkbox" checked={closeByBasket} onChange={(e) => setCloseByBasket(e.target.checked)} />
-                                Close by Basket
-                            </label>
-                            <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input type="checkbox" checked={closeByLegSets} onChange={(e) => setCloseByLegSets(e.target.checked)} />
-                                Close by Leg Sets
-                            </label>
-                        </div>
+                        {/* Timing & Duration Controls (for TURBO or NEWS_GUARD) */}
+                        {selectedPresetDraft !== 'SAFE_STANDARD' && (
+                            <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3 space-y-3 text-xs">
+                                {/* Start Timing: Now vs Schedule */}
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[11px] text-slate-300 flex items-center gap-1.5">
+                                        <Clock className="w-3.5 h-3.5 text-cyan-400" /> เวลาเริ่มต้น ({localTimeZone}):
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setPresetTimingMode('now')}
+                                            className={cn(
+                                                'px-2.5 py-1 rounded-md text-[11px] font-bold border',
+                                                presetTimingMode === 'now'
+                                                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400'
+                                                    : 'bg-slate-950 text-slate-400 border-slate-700'
+                                            )}
+                                        >
+                                            เริ่มทันที
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPresetTimingMode('schedule')}
+                                            className={cn(
+                                                'px-2.5 py-1 rounded-md text-[11px] font-bold border',
+                                                presetTimingMode === 'schedule'
+                                                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400'
+                                                    : 'bg-slate-950 text-slate-400 border-slate-700'
+                                            )}
+                                        >
+                                            ตั้งเวลาล่วงหน้า
+                                        </button>
+                                    </div>
+                                </div>
 
-                        <Button disabled={saving} onClick={handleSaveSettings} className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">
-                            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <CheckCircle2 className="w-4 h-4 mr-1.5" />}
-                            บันทึกค่า Grid &amp; Profit ส่งไปยัง MT5
+                                {presetTimingMode === 'schedule' && (
+                                    <div className="space-y-1.5">
+                                        <Input
+                                            type="datetime-local"
+                                            value={presetStartLocal}
+                                            onChange={(e) => setPresetStartLocal(e.target.value)}
+                                            className="bg-slate-950 border-slate-700 text-slate-100 h-8 text-xs"
+                                        />
+                                        <p className="text-[10px] font-sans text-amber-300/90">
+                                            * ใช้เวลาท้องถิ่นของเครื่องคุณ ({localTimeZone}) — แนะนำตั้งเริ่มก่อนข่าวอย่างน้อย 10–15 นาที (เผื่อรอบซิงค์ EA สูงสุด 5 นาที)
+                                        </p>
+                                    </div>
+                                )}
+
+                                {/* Duration Picker */}
+                                <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between text-[11px] text-slate-300">
+                                        <span>ระยะเวลาทำงาน (ครบแล้ว Server คืนค่า SAFE STANDARD อัตโนมัติ):</span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {(selectedPresetDraft === 'TURBO_VOLATILITY'
+                                            ? [
+                                                  { label: '1 ชม.', min: 60 },
+                                                  { label: '2 ชม.', min: 120 },
+                                                  { label: '4 ชม.', min: 240 },
+                                                  { label: '8 ชม.', min: 480 },
+                                                  { label: 'เปิดยาว', min: 0 },
+                                              ]
+                                            : [
+                                                  { label: '30 นาที', min: 30 },
+                                                  { label: '1 ชม.', min: 60 },
+                                                  { label: '2 ชม.', min: 120 },
+                                                  { label: '4 ชม.', min: 240 },
+                                              ]
+                                        ).map((opt) => (
+                                            <button
+                                                key={opt.min}
+                                                type="button"
+                                                onClick={() => setPresetDurationMin(opt.min)}
+                                                className={cn(
+                                                    'px-2.5 py-1 rounded-md text-[11px] font-bold border',
+                                                    presetDurationMin === opt.min
+                                                        ? 'bg-amber-500/20 text-amber-200 border-amber-400'
+                                                        : 'bg-slate-950 text-slate-400 border-slate-700 hover:text-slate-200'
+                                                )}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        ))}
+                                        <div className="flex items-center gap-1 ml-auto">
+                                            <Input
+                                                type="number"
+                                                min={15}
+                                                max={selectedPresetDraft === 'NEWS_GUARD' ? 480 : 1440}
+                                                value={presetDurationMin === 0 ? '' : presetDurationMin}
+                                                placeholder={presetDurationMin === 0 ? '∞' : 'นาที'}
+                                                onChange={(e) => setPresetDurationMin(Math.max(15, Number(e.target.value) || 60))}
+                                                className="w-20 h-7 bg-slate-950 border-slate-700 text-slate-100 text-xs px-2"
+                                            />
+                                            <span className="text-[10px] text-slate-400">
+                                                นาที (สูงสุด {selectedPresetDraft === 'NEWS_GUARD' ? '8 ชม.' : '24 ชม.'})
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        <Button
+                            disabled={saving || (selectedPresetDraft === 'TURBO_VOLATILITY' && !isV110OrHigher)}
+                            onClick={() => setConfirmPresetDialog(true)}
+                            className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
+                        >
+                            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <Rocket className="w-4 h-4 mr-1.5" />}
+                            {selectedPresetDraft === 'SAFE_STANDARD'
+                                ? 'สลับกลับเป็น SAFE STANDARD'
+                                : presetTimingMode === 'schedule'
+                                ? `ตั้งเวลาล่วงหน้า ${selectedPresetDraft === 'TURBO_VOLATILITY' ? 'TURBO / VOLATILITY' : 'NEWS GUARD'}`
+                                : `เปิดใช้งาน ${selectedPresetDraft === 'TURBO_VOLATILITY' ? 'TURBO / VOLATILITY' : 'NEWS GUARD'}`}
                         </Button>
                     </div>
                 )}
 
-                {/* Collapsible Panel 3: Rescue & Fixed-$ Protection */}
-                {activeDrawer === 'rescue' && (
+                {/* Collapsible Panel 3: Setting (Read-Only Summary + Locked Customize) */}
+                {activeDrawer === 'setting' && (
                     <div className="p-3 sm:p-4 border-t border-cyan-500/20 space-y-3 font-mono bg-[#081022]">
                         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                            <span className="text-xs sm:text-sm font-bold text-amber-300 flex items-center gap-1.5">
-                                <ShieldAlert className="w-4 h-4" /> RESCUE LEG &amp; FIXED-$ SMART TRIM
+                            <span className="text-xs sm:text-sm font-bold text-cyan-300 flex items-center gap-1.5">
+                                <Sliders className="w-4 h-4" /> ACTIVE CONFIGURATION
                             </span>
-                            <span className="text-[10px] text-emerald-300">
-                                ProfitBank: {(eaState?.profit_bank ?? 0).toFixed(2)}
+                            <span className="text-[10px] text-slate-400">
+                                โหมด: <strong className="text-emerald-300">{activePresetId}</strong>
                             </span>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Rescue SL (ค่าบวก)</Label>
-                                <Input type="number" min="1" value={rescueSL} onChange={(e) => setRescueSL(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                        {/* Read-Only Summary of Running EA Config */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                            <div className="rounded-lg bg-slate-900/80 border border-slate-800 px-2.5 py-1.5">
+                                <div className="text-slate-400 text-[10px]">Lot / Dist</div>
+                                <div className="text-slate-100 font-bold">{lotSize} / {totalDist} pts</div>
                             </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Rescue Timeout (min)</Label>
-                                <Input type="number" value={rescueTimeout} onChange={(e) => setRescueTimeout(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            <div className="rounded-lg bg-slate-900/80 border border-slate-800 px-2.5 py-1.5">
+                                <div className="text-slate-400 text-[10px]">Spacing</div>
+                                <div className="text-cyan-300 font-bold">
+                                    {SPACING_MODES.find((m) => String(m.value) === spacingMode)?.label.split(':')[1]?.trim() || spacingMode}
+                                </div>
                             </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Trim Gate Mode</Label>
-                                <select value={trimGateMode} onChange={(e) => setTrimGateMode(e.target.value)} className="w-full h-8 rounded-md bg-slate-950 border border-slate-700 text-slate-100 px-2 mt-1 text-xs">
-                                    <option value="0">0: Fixed Dollar ($)</option>
-                                    <option value="1">1: % of Balance</option>
-                                </select>
+                            <div className="rounded-lg bg-slate-900/80 border border-slate-800 px-2.5 py-1.5">
+                                <div className="text-slate-400 text-[10px]">Profit / Lock</div>
+                                <div className="text-emerald-300 font-bold">{profitStart} / {profitLock} (+{profitTrail})</div>
                             </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Early Start ($)</Label>
-                                <Input type="number" value={earlyStartUSD} onChange={(e) => setEarlyStartUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Early Stop ($)</Label>
-                                <Input type="number" value={earlyStopUSD} onChange={(e) => setEarlyStopUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Emerg Start ($)</Label>
-                                <Input type="number" value={emergStartUSD} onChange={(e) => setEmergStartUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
-                            </div>
-                            <div>
-                                <Label className="text-[11px] text-slate-400">Emerg Stop ($)</Label>
-                                <Input type="number" value={emergStopUSD} onChange={(e) => setEmergStopUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                            <div className="rounded-lg bg-slate-900/80 border border-slate-800 px-2.5 py-1.5">
+                                <div className="text-slate-400 text-[10px]">Rescue SL / TO</div>
+                                <div className="text-amber-300 font-bold">{rescueSL} / {rescueTimeout}m</div>
                             </div>
                         </div>
 
-                        <Button disabled={saving} onClick={handleSaveSettings} className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">
-                            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <CheckCircle2 className="w-4 h-4 mr-1.5" />}
-                            บันทึกค่า Rescue &amp; Trim ส่งไปยัง MT5
-                        </Button>
+                        {/* Customize Unlock Toggle */}
+                        {!showCustomize ? (
+                            <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                                <div className="text-[11px] font-sans text-slate-400">
+                                    แนะนำใช้ปุ่ม <strong className="text-amber-300">Preset</strong> เพื่อความปลอดภัย — หากต้องการปรับแต่งค่าเองกด Customize (จะไม่กระทบค่ามาตรฐานใน Preset)
+                                </div>
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setShowCustomize(true)}
+                                    className="shrink-0 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/15 text-xs gap-1.5"
+                                >
+                                    <Unlock className="w-3.5 h-3.5" />
+                                    Customize (ตั้งค่าเอง)
+                                </Button>
+                            </div>
+                        ) : (
+                            <div className="space-y-3 pt-1">
+                                <div className="flex items-center justify-between text-[11px] text-purple-300 bg-purple-950/30 border border-purple-500/30 rounded-lg px-2.5 py-1.5">
+                                    <span>โหมดปรับแต่งเอง (CUSTOM) — ไม่มีผลต่อค่ามาตรฐานใน Preset</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setShowCustomize(false);
+                                            setShowRescueCustomize(false);
+                                        }}
+                                        className="text-slate-400 hover:text-slate-200 underline text-[10px]"
+                                    >
+                                        ซ่อน
+                                    </button>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                                    <div>
+                                        <Label className="text-[11px] text-slate-400">Lot Size</Label>
+                                        <Input type="number" step="0.01" min="0.01" value={lotSize} onChange={(e) => setLotSize(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                    </div>
+                                    <div>
+                                        <Label className="text-[11px] text-slate-400">Total Dist (pts)</Label>
+                                        <Input type="number" min="50" value={totalDist} onChange={(e) => setTotalDist(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                    </div>
+                                    <div className="col-span-2">
+                                        <Label className="text-[11px] text-slate-400">Spacing Mode</Label>
+                                        <select value={spacingMode} onChange={(e) => setSpacingMode(e.target.value)} className="w-full h-8 rounded-md bg-slate-950 border border-slate-700 text-slate-100 px-2 mt-1 text-xs">
+                                            {SPACING_MODES.map((m) => (
+                                                <option key={m.value} value={m.value}>{m.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <Label className="text-[11px] text-slate-400">Profit Start</Label>
+                                        <Input type="number" min="1" value={profitStart} onChange={(e) => setProfitStart(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                    </div>
+                                    <div>
+                                        <Label className="text-[11px] text-slate-400">Profit Lock</Label>
+                                        <Input type="number" min="0" value={profitLock} onChange={(e) => setProfitLock(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                    </div>
+                                    <div>
+                                        <Label className="text-[11px] text-slate-400">Trail Step</Label>
+                                        <Input type="number" step="0.5" min="0.1" value={profitTrail} onChange={(e) => setProfitTrail(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-wrap gap-4 text-xs pt-1">
+                                    <label className="flex items-center gap-1.5 cursor-pointer">
+                                        <input type="checkbox" checked={closeBySide} onChange={(e) => setCloseBySide(e.target.checked)} />
+                                        Close by Side
+                                    </label>
+                                    <label className="flex items-center gap-1.5 cursor-pointer">
+                                        <input type="checkbox" checked={closeByBasket} onChange={(e) => setCloseByBasket(e.target.checked)} />
+                                        Close by Basket
+                                    </label>
+                                    <label className="flex items-center gap-1.5 cursor-pointer">
+                                        <input type="checkbox" checked={closeByLegSets} onChange={(e) => setCloseByLegSets(e.target.checked)} />
+                                        Close by Leg Sets
+                                    </label>
+                                </div>
+
+                                {/* Nested Rescue & Trim Settings (Extra Locked Layer) */}
+                                <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 p-2.5 space-y-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowRescueCustomize((v) => !v)}
+                                        className="w-full flex items-center justify-between text-xs font-bold text-amber-300"
+                                    >
+                                        <span className="flex items-center gap-1.5">
+                                            {showRescueCustomize ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                                            ตั้งค่า Rescue &amp; Smart Trim (ขั้นสูง — ระวังการปรับแก้)
+                                        </span>
+                                        <ChevronDown className={cn('w-3.5 h-3.5 transition-transform', showRescueCustomize && 'rotate-180')} />
+                                    </button>
+
+                                    {showRescueCustomize && (
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs pt-1 border-t border-amber-500/20">
+                                            <div>
+                                                <Label className="text-[11px] text-slate-400">Rescue SL (ค่าบวก)</Label>
+                                                <Input type="number" min="1" value={rescueSL} onChange={(e) => setRescueSL(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                            </div>
+                                            <div>
+                                                <Label className="text-[11px] text-slate-400">Rescue Timeout (min)</Label>
+                                                <Input type="number" min="5" value={rescueTimeout} onChange={(e) => setRescueTimeout(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                            </div>
+                                            <div>
+                                                <Label className="text-[11px] text-slate-400">Trim Gate Mode</Label>
+                                                <select value={trimGateMode} onChange={(e) => setTrimGateMode(e.target.value)} className="w-full h-8 rounded-md bg-slate-950 border border-slate-700 text-slate-100 px-2 mt-1 text-xs">
+                                                    <option value="2">2: Hybrid Min (แนะนำ)</option>
+                                                    <option value="0">0: Fixed Dollar</option>
+                                                    <option value="1">1: % of Balance</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <Label className="text-[11px] text-slate-400">Early Start</Label>
+                                                <Input type="number" min="100" value={earlyStartUSD} onChange={(e) => setEarlyStartUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                            </div>
+                                            <div>
+                                                <Label className="text-[11px] text-slate-400">Early Stop</Label>
+                                                <Input type="number" min="50" value={earlyStopUSD} onChange={(e) => setEarlyStopUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                            </div>
+                                            <div>
+                                                <Label className="text-[11px] text-slate-400">Emerg Start</Label>
+                                                <Input type="number" min="200" value={emergStartUSD} onChange={(e) => setEmergStartUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                            </div>
+                                            <div>
+                                                <Label className="text-[11px] text-slate-400">Emerg Stop</Label>
+                                                <Input type="number" min="100" value={emergStopUSD} onChange={(e) => setEmergStopUSD(e.target.value)} className="bg-slate-950 border-slate-700 text-slate-100 mt-1 h-8" />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <Button disabled={saving} onClick={() => setConfirmSaveCustom(true)} className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">
+                                    {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <CheckCircle2 className="w-4 h-4 mr-1.5" />}
+                                    บันทึกค่า Customize ส่งไปยัง MT5
+                                </Button>
+                            </div>
+                        )}
                     </div>
                 )}
             </div>
@@ -1691,6 +2183,132 @@ export default function RippleSciFiDashboard({
                             className="font-bold text-xs"
                         >
                             ยืนยันส่งคำสั่ง
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Confirmation Dialog: Apply / Schedule Preset */}
+            <Dialog open={confirmPresetDialog} onOpenChange={setConfirmPresetDialog}>
+                <DialogContent className="bg-[#070d1c] border border-amber-500/40 text-slate-100 max-w-md font-mono">
+                    <DialogHeader>
+                        <DialogTitle className="text-amber-300 flex items-center gap-2 text-base">
+                            <Rocket className="w-5 h-5" />
+                            ยืนยันการเปลี่ยน Preset
+                        </DialogTitle>
+                        <DialogDescription className="text-slate-400 text-xs font-sans">
+                            ตรวจสอบรายละเอียดโหมดและเวลาท้องถิ่น ({localTimeZone}) ก่อนส่งคำสั่งไปยังพอร์ต #{port}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3 space-y-2 text-xs">
+                        <div className="flex justify-between">
+                            <span className="text-slate-400">โหมดที่เลือก:</span>
+                            <strong className="text-amber-300">
+                                {selectedPresetDraft === 'SAFE_STANDARD'
+                                    ? 'SAFE STANDARD'
+                                    : selectedPresetDraft === 'TURBO_VOLATILITY'
+                                    ? 'TURBO / VOLATILITY'
+                                    : 'NEWS GUARD'}
+                            </strong>
+                        </div>
+                        {selectedPresetDraft !== 'SAFE_STANDARD' && (
+                            <>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-400">เวลาเริ่ม:</span>
+                                    <strong className="text-cyan-300">
+                                        {presetTimingMode === 'schedule'
+                                            ? formatLocalTime(new Date(presetStartLocal).toISOString())
+                                            : 'เริ่มทันที'}
+                                    </strong>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="text-slate-400">ระยะเวลา:</span>
+                                    <strong className="text-emerald-300">
+                                        {selectedPresetDraft === 'TURBO_VOLATILITY' && presetDurationMin === 0
+                                            ? 'เปิดยาว (จนกว่าจะเปลี่ยนเอง)'
+                                            : `${presetDurationMin} นาที (คืนค่า SAFE STANDARD อัตโนมัติ)`}
+                                    </strong>
+                                </div>
+                            </>
+                        )}
+                        <div className="flex justify-between border-t border-slate-800 pt-1.5">
+                            <span className="text-slate-400">พอร์ต / ออเดอร์ค้าง:</span>
+                            <span className="text-slate-200">
+                                #{port} • {eaState?.open_pos ?? 0} ไม้ ({totalP >= 0 ? '+' : ''}{totalP.toFixed(2)})
+                            </span>
+                        </div>
+                    </div>
+
+                    <DialogFooter className="grid grid-cols-2 gap-2 sm:gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={saving}
+                            onClick={() => setConfirmPresetDialog(false)}
+                            className="border-slate-700 bg-slate-900 text-slate-300 text-xs"
+                        >
+                            ยกเลิก
+                        </Button>
+                        <Button
+                            type="button"
+                            disabled={saving}
+                            onClick={handleApplyPresetConfirmed}
+                            className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
+                        >
+                            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                            ยืนยันส่งคำสั่ง
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Confirmation Dialog: Save Custom Settings */}
+            <Dialog open={confirmSaveCustom} onOpenChange={setConfirmSaveCustom}>
+                <DialogContent className="bg-[#070d1c] border border-purple-500/40 text-slate-100 max-w-md font-mono">
+                    <DialogHeader>
+                        <DialogTitle className="text-purple-300 flex items-center gap-2 text-base">
+                            <Sliders className="w-5 h-5" />
+                            ยืนยันการบันทึกค่า Customize
+                        </DialogTitle>
+                        <DialogDescription className="text-slate-400 text-xs font-sans">
+                            การบันทึกค่าด้วยตนเองจะเปลี่ยนโหมดเป็น CUSTOM และยกเลิกตารางเวลา Preset ที่ตั้งไว้ (ไม่มีผลต่อค่ามาตรฐานของ Preset)
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3 space-y-1.5 text-xs">
+                        <div className="flex justify-between">
+                            <span className="text-slate-400">Lot / Dist / Spacing:</span>
+                            <span className="text-slate-100">{lotSize} / {totalDist} pts / Mode {spacingMode}</span>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="text-slate-400">Profit Start / Lock / Step:</span>
+                            <span className="text-emerald-300">{profitStart} / {profitLock} / {profitTrail}</span>
+                        </div>
+                        <div className="flex justify-between">
+                            <span className="text-slate-400">Rescue SL / Timeout:</span>
+                            <span className="text-amber-300">{Math.max(1, Math.abs(Number(rescueSL) || 15))} / {rescueTimeout} min</span>
+                        </div>
+                    </div>
+
+                    <DialogFooter className="grid grid-cols-2 gap-2 sm:gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={saving}
+                            onClick={() => setConfirmSaveCustom(false)}
+                            className="border-slate-700 bg-slate-900 text-slate-300 text-xs"
+                        >
+                            ยกเลิก
+                        </Button>
+                        <Button
+                            type="button"
+                            disabled={saving}
+                            onClick={handleSaveSettings}
+                            className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs"
+                        >
+                            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                            ยืนยันบันทึก CUSTOM
                         </Button>
                     </DialogFooter>
                 </DialogContent>

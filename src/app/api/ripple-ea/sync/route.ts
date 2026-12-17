@@ -109,6 +109,71 @@ export async function POST(req: Request) {
             }
         }
 
+        // Server-side Scheduled Preset Auto-Start & Auto-Revert (works even if user closed browser/phone)
+        if (webConfig?.scheduled_preset && typeof webConfig.scheduled_preset === 'object') {
+            const sp = webConfig.scheduled_preset;
+            const startMs = sp.start_at ? new Date(sp.start_at).getTime() : 0;
+            const endMs = sp.end_at ? new Date(sp.end_at).getTime() : 0;
+            let cmdMutated = false;
+
+            if (endMs > 0 && nowMs >= endMs) {
+                // Auto-revert to SAFE_STANDARD
+                const rev = sp.revert_config || {};
+                webConfig = {
+                    ...webConfig,
+                    ...(typeof rev === 'object' ? rev : {}),
+                    command_seq: Number(webConfig.command_seq || 0) + 1,
+                    paused: false,
+                    close_pos_leg1: false,
+                    active_preset: 'SAFE_STANDARD',
+                    scheduled_preset: null,
+                    action: sp.preset === 'NEWS_GUARD' ? 'RESUME' : '',
+                    updated_at: nowIso,
+                };
+                cmdMutated = true;
+            } else if (!sp.started && startMs > 0 && nowMs >= startMs) {
+                // Auto-activate scheduled preset
+                if (sp.preset === 'TURBO_VOLATILITY') {
+                    webConfig = {
+                        ...webConfig,
+                        command_seq: Number(webConfig.command_seq || 0) + 1,
+                        paused: false,
+                        spacing_mode: 2,
+                        total_distance_pts: 350,
+                        rescue_sl_usd: 15,
+                        trim_gate_mode: 2,
+                        close_pos_leg1: true,
+                        active_preset: 'TURBO_VOLATILITY',
+                        scheduled_preset: { ...sp, started: true },
+                        action: '',
+                        updated_at: nowIso,
+                    };
+                    cmdMutated = true;
+                } else if (sp.preset === 'NEWS_GUARD') {
+                    webConfig = {
+                        ...webConfig,
+                        command_seq: Number(webConfig.command_seq || 0) + 1,
+                        paused: true,
+                        active_preset: 'NEWS_GUARD',
+                        scheduled_preset: { ...sp, started: true },
+                        action: 'PAUSE',
+                        updated_at: nowIso,
+                    };
+                    cmdMutated = true;
+                }
+            }
+
+            if (cmdMutated) {
+                await supabase
+                    .from('farm_port_status')
+                    .upsert({
+                        port_number: `rp_cmd_${port}`,
+                        system_code: JSON.stringify(webConfig),
+                        updated_at: nowIso,
+                    }, { onConflict: 'port_number' });
+            }
+        }
+
         const responsePayload = {
             success: true,
             sync_interval: adaptiveInterval,

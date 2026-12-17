@@ -67,7 +67,7 @@ export async function GET(req: Request) {
             success: true,
             port_number: port,
             is_online: isOnline,
-            latest_version: productRow?.version || '1.09',
+            latest_version: productRow?.version || '1.10',
             download_url: productRow?.file_url || null,
             min_balance: minBal,
             min_balance_tolerance_pct: tolPct,
@@ -111,6 +111,7 @@ export async function POST(req: Request) {
             close_by_side: true,
             close_by_basket: true,
             close_by_leg_sets: true,
+            close_pos_leg1: false,
             rescue_sl_usd: 15.0,
             rescue_timeout_min: 180,
             trim_gate_mode: 2,
@@ -118,6 +119,8 @@ export async function POST(req: Request) {
             early_stop_usd: 1400.0,
             emerg_start_usd: 4000.0,
             emerg_stop_usd: 3200.0,
+            active_preset: 'SAFE_STANDARD',
+            scheduled_preset: null,
             action: '',
         };
 
@@ -151,6 +154,7 @@ export async function POST(req: Request) {
             close_by_side: body.close_by_side !== undefined ? Boolean(body.close_by_side) : prevCmd.close_by_side,
             close_by_basket: body.close_by_basket !== undefined ? Boolean(body.close_by_basket) : prevCmd.close_by_basket,
             close_by_leg_sets: body.close_by_leg_sets !== undefined ? Boolean(body.close_by_leg_sets) : prevCmd.close_by_leg_sets,
+            close_pos_leg1: body.close_pos_leg1 !== undefined ? Boolean(body.close_pos_leg1) : Boolean(prevCmd.close_pos_leg1),
             rescue_sl_usd: posNum(body.rescue_sl_usd, prevCmd.rescue_sl_usd, 1),
             rescue_timeout_min: Math.round(posNum(body.rescue_timeout_min, prevCmd.rescue_timeout_min, 5)),
             trim_gate_mode: body.trim_gate_mode !== undefined ? Number(body.trim_gate_mode) : prevCmd.trim_gate_mode,
@@ -158,6 +162,8 @@ export async function POST(req: Request) {
             early_stop_usd: posNum(body.early_stop_usd, prevCmd.early_stop_usd, 50),
             emerg_start_usd: posNum(body.emerg_start_usd, prevCmd.emerg_start_usd, 200),
             emerg_stop_usd: posNum(body.emerg_stop_usd, prevCmd.emerg_stop_usd, 100),
+            active_preset: body.active_preset !== undefined ? String(body.active_preset) : (prevCmd.active_preset || 'SAFE_STANDARD'),
+            scheduled_preset: body.scheduled_preset !== undefined ? body.scheduled_preset : (prevCmd.scheduled_preset ?? null),
             action,
             updated_at: nowIso,
         };

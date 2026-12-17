@@ -47,7 +47,7 @@ export async function GET() {
                 .order('created_at', { ascending: false }),
         ]);
 
-        const latestVersion = String(productRow?.version || '1.09');
+        const latestVersion = String(productRow?.version || '1.10');
         const minBalance = Number((productRow as any)?.min_balance || 0);
         const minBalanceTolPct = Math.min(90, Math.max(0, Number((productRow as any)?.min_balance_tolerance_pct ?? 25)));
         const acceptableMinBalance = Number((minBalance * (1 - minBalanceTolPct / 100)).toFixed(2));
