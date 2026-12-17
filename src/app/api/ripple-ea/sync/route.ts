@@ -243,7 +243,7 @@ export async function POST(req: Request) {
             emerg_active: Boolean(body.emerg_active),
             paused: Boolean(body.paused),
             last_ack_seq: Number(body.last_ack_seq || 0),
-            sync_interval_sec: Number(body.sync_interval_sec || adaptiveInterval),
+            sync_interval_sec: adaptiveInterval,
             legs: normalizedLegs,
             round_history: mergedRoundHistory,
             active_config: (body.active_config && Object.keys(body.active_config).length > 0) ? body.active_config : existingActiveConfig,
