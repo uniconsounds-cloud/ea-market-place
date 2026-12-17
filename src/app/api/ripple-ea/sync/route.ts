@@ -68,17 +68,24 @@ export async function POST(req: Request) {
             }
             return `${r?.time ?? ''}|${r?.trades ?? ''}|${Number(r?.pnl ?? 0).toFixed(2)}`;
         };
-        const incomingRounds: any[] = Array.isArray(body.round_history) ? body.round_history : [];
-        let mergedRoundHistory = existingRoundHistory;
+        const isZeroCutSpam = (r: any): boolean => {
+            if (Array.isArray(r)) {
+                return String(r[4] ?? '') === 'CUT' && Math.abs(Number(r[2] ?? 0)) < 0.005;
+            }
+            return false;
+        };
+        const cleanExistingHistory = existingRoundHistory.filter((r) => !isZeroCutSpam(r));
+        const incomingRounds: any[] = (Array.isArray(body.round_history) ? body.round_history : []).filter((r: any) => !isZeroCutSpam(r));
+        let mergedRoundHistory = cleanExistingHistory;
         if (incomingRounds.length > 0) {
-            const seen = new Set(existingRoundHistory.map(getRoundKey));
+            const seen = new Set(cleanExistingHistory.map(getRoundKey));
             const added = incomingRounds.filter((r) => {
                 const key = getRoundKey(r);
                 if (seen.has(key)) return false;
                 seen.add(key);
                 return true;
             });
-            mergedRoundHistory = [...existingRoundHistory, ...added].slice(-50);
+            mergedRoundHistory = [...cleanExistingHistory, ...added].slice(-50);
         }
 
         const lastViewedMs = existingStateRow?.last_viewed_at
