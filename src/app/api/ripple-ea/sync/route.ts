@@ -68,14 +68,18 @@ export async function POST(req: Request) {
             }
             return `${r?.time ?? ''}|${r?.trades ?? ''}|${Number(r?.pnl ?? 0).toFixed(2)}`;
         };
-        const isZeroCutSpam = (r: any): boolean => {
+        const isMicroCutNoise = (r: any): boolean => {
             if (Array.isArray(r)) {
-                return String(r[4] ?? '') === 'CUT' && Math.abs(Number(r[2] ?? 0)) < 0.005;
+                const typ = String(r[4] ?? '');
+                const trades = Number(r[1] ?? 0);
+                const pnl = Number(r[2] ?? 0);
+                // Filter out 0.00 CUT spam and tiny 1-2 order ProfitBank micro-trims (< 5.0)
+                return typ === 'CUT' && (Math.abs(pnl) < 0.005 || (trades <= 2 && Math.abs(pnl) < 5.0));
             }
             return false;
         };
-        const cleanExistingHistory = existingRoundHistory.filter((r) => !isZeroCutSpam(r));
-        const incomingRounds: any[] = (Array.isArray(body.round_history) ? body.round_history : []).filter((r: any) => !isZeroCutSpam(r));
+        const cleanExistingHistory = existingRoundHistory.filter((r) => !isMicroCutNoise(r));
+        const incomingRounds: any[] = (Array.isArray(body.round_history) ? body.round_history : []).filter((r: any) => !isMicroCutNoise(r));
         let mergedRoundHistory = cleanExistingHistory;
         if (incomingRounds.length > 0) {
             const seen = new Set(cleanExistingHistory.map(getRoundKey));

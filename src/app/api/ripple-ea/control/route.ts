@@ -45,6 +45,15 @@ export async function GET(req: Request) {
         if (state && '_telemetry' in state) {
             delete state._telemetry;
         }
+        if (state && Array.isArray(state.round_history)) {
+            state.round_history = state.round_history.filter((r: any) => {
+                if (!Array.isArray(r)) return true;
+                const typ = String(r[4] ?? '');
+                const trades = Number(r[1] ?? 0);
+                const pnl = Number(r[2] ?? 0);
+                return !(typ === 'CUT' && (Math.abs(pnl) < 0.005 || (trades <= 2 && Math.abs(pnl) < 5.0)));
+            });
+        }
         if (state && mainPortRow?.account_type && (mainPortRow.account_type === 'USC' || mainPortRow.account_type === 'USD')) {
             if (!state.currency || mainPortRow.account_type === 'USC') {
                 state.currency = mainPortRow.account_type;
