@@ -513,7 +513,7 @@ export async function POST(req: Request) {
             total_distance_pts: 350.0,
             spacing_mode: 2,
             profit_start: 20.0,
-            profit_lock_start: 10.0,
+            profit_lock_start: 18.0,
             profit_trail_step: 2.0,
             close_by_side: true,
             close_by_basket: true,

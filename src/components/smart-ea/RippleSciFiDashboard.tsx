@@ -198,7 +198,7 @@ export default function RippleSciFiDashboard({
     const [totalDist, setTotalDist] = useState('350');
     const [spacingMode, setSpacingMode] = useState('2');
     const [profitStart, setProfitStart] = useState('20');
-    const [profitLock, setProfitLock] = useState('10');
+    const [profitLock, setProfitLock] = useState('18');
     const [profitTrail, setProfitTrail] = useState('2');
     const [closeBySide, setCloseBySide] = useState(true);
     const [closeByBasket, setCloseByBasket] = useState(true);
@@ -544,7 +544,7 @@ export default function RippleSciFiDashboard({
                 total_distance_pts: Math.max(50, Math.abs(Number(totalDist) || 350)),
                 spacing_mode: Number(spacingMode),
                 profit_start: Math.max(1, Math.abs(Number(profitStart) || 20)),
-                profit_lock_start: Math.max(0, Math.abs(Number(profitLock) || 10)),
+                profit_lock_start: Math.max(0, Math.abs(Number(profitLock) || 18)),
                 profit_trail_step: Math.max(0.1, Math.abs(Number(profitTrail) || 2)),
                 close_by_side: closeBySide,
                 close_by_basket: closeByBasket,
@@ -609,7 +609,7 @@ export default function RippleSciFiDashboard({
             spacing_mode: 2,
             total_distance_pts: 350,
             profit_start: 20,
-            profit_lock_start: 10,
+            profit_lock_start: 18,
             profit_trail_step: 2,
             rescue_sl_usd: 15,
             rescue_timeout_min: 180,
