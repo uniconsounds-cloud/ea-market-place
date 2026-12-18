@@ -270,7 +270,7 @@ export default function AdminRippleDashboardPage() {
             }
             setPorts(data.ports || []);
             setTrafficSummary(data.traffic_summary || null);
-            setLatestVersion(data.latest_version || '1.09');
+            setLatestVersion(data.latest_version || '1.11');
             setFetchedAt(data.fetched_at || new Date().toISOString());
 
             // Keep inspecting modal in sync with live updates

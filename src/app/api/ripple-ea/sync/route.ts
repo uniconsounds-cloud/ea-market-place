@@ -128,10 +128,19 @@ export async function POST(req: Request) {
             let cmdMutated = false;
 
             if (endMs > 0 && nowMs >= endMs) {
-                // Auto-revert to SAFE_STANDARD
+                // Auto-revert to SAFE_STANDARD (guarantees lot_size=0.01, SL=15, PosLeg1=false)
                 const rev = sp.revert_config || {};
                 webConfig = {
                     ...webConfig,
+                    lot_size: 0.01,
+                    spacing_mode: 2,
+                    total_distance_pts: 350,
+                    profit_start: 20,
+                    profit_lock_start: 18,
+                    profit_trail_step: 2,
+                    rescue_sl_usd: 15,
+                    rescue_timeout_min: 180,
+                    trim_gate_mode: 2,
                     ...(typeof rev === 'object' ? rev : {}),
                     command_seq: Number(webConfig.command_seq || 0) + 1,
                     paused: false,
@@ -144,17 +153,41 @@ export async function POST(req: Request) {
                 cmdMutated = true;
             } else if (!sp.started && startMs > 0 && nowMs >= startMs) {
                 // Auto-activate scheduled preset
-                if (sp.preset === 'TURBO_VOLATILITY') {
+                if (sp.preset === 'SWING_BOOST' || sp.preset === 'TURBO_VOLATILITY') {
                     webConfig = {
                         ...webConfig,
                         command_seq: Number(webConfig.command_seq || 0) + 1,
                         paused: false,
+                        lot_size: 0.01,
                         spacing_mode: 2,
                         total_distance_pts: 350,
+                        profit_start: 20,
+                        profit_lock_start: 18,
+                        profit_trail_step: 2,
                         rescue_sl_usd: 15,
                         trim_gate_mode: 2,
                         close_pos_leg1: true,
-                        active_preset: 'TURBO_VOLATILITY',
+                        active_preset: 'SWING_BOOST',
+                        scheduled_preset: { ...sp, preset: 'SWING_BOOST', started: true },
+                        action: '',
+                        updated_at: nowIso,
+                    };
+                    cmdMutated = true;
+                } else if (sp.preset === 'TURBO_MAX') {
+                    webConfig = {
+                        ...webConfig,
+                        command_seq: Number(webConfig.command_seq || 0) + 1,
+                        paused: false,
+                        lot_size: 0.02,
+                        spacing_mode: 2,
+                        total_distance_pts: 350,
+                        profit_start: 20,
+                        profit_lock_start: 18,
+                        profit_trail_step: 2,
+                        rescue_sl_usd: 25,
+                        trim_gate_mode: 2,
+                        close_pos_leg1: true,
+                        active_preset: 'TURBO_MAX',
                         scheduled_preset: { ...sp, started: true },
                         action: '',
                         updated_at: nowIso,
