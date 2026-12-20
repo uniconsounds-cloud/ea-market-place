@@ -67,10 +67,10 @@ export interface RippleActiveConfig {
     emerg_stop_usd?: number;
 }
 
-export type RipplePresetId = 'SAFE_STANDARD' | 'SWING_BOOST' | 'TURBO_MAX' | 'NEWS_GUARD' | 'CUSTOM';
+export type RipplePresetId = 'SAFE_STANDARD' | 'TURBO_MAX' | 'NEWS_GUARD' | 'CUSTOM';
 
 export interface ScheduledPresetInfo {
-    preset: 'SWING_BOOST' | 'TURBO_MAX' | 'NEWS_GUARD' | 'TURBO_VOLATILITY';
+    preset: 'TURBO_MAX' | 'NEWS_GUARD';
     start_at: string;
     end_at: string | null;
     duration_min: number | null;
@@ -177,9 +177,9 @@ export default function RippleSciFiDashboard({
     const [hoveredLeg, setHoveredLeg] = useState<number | null>(null);
 
     // Preset & Customize UI states
-    const [selectedPresetDraft, setSelectedPresetDraft] = useState<'SAFE_STANDARD' | 'SWING_BOOST' | 'TURBO_MAX' | 'NEWS_GUARD'>('SAFE_STANDARD');
+    const [selectedPresetDraft, setSelectedPresetDraft] = useState<'SAFE_STANDARD' | 'TURBO_MAX' | 'NEWS_GUARD'>('SAFE_STANDARD');
     const [presetTimingMode, setPresetTimingMode] = useState<'now' | 'schedule'>('now');
-    const [presetDurationMin, setPresetDurationMin] = useState<number>(120); // 0 = unlimited (for SWING_BOOST only)
+    const [presetDurationMin, setPresetDurationMin] = useState<number>(60); // 0 = unlimited (TURBO_MAX when balance >= 30,000)
     const [presetStartLocal, setPresetStartLocal] = useState<string>(() => {
         const d = new Date(Date.now() + 15 * 60000);
         const pad = (n: number) => String(n).padStart(2, '0');
@@ -570,14 +570,17 @@ export default function RippleSciFiDashboard({
 
     const isV110OrHigher = Boolean(eaState?.ea_version && compareVersions(eaState.ea_version, '1.10') >= 0);
 
+    const TURBO_ALWAYS_ON_MIN_BAL = 30000;
+    const canTurboAlwaysOn = (eaState?.balance ?? 0) >= TURBO_ALWAYS_ON_MIN_BAL;
+
     const activePresetId: RipplePresetId = (() => {
         if (lastCmd?.active_preset) {
-            if (lastCmd.active_preset === 'TURBO_VOLATILITY') return 'SWING_BOOST';
+            if (lastCmd.active_preset === 'SWING_BOOST' || lastCmd.active_preset === 'TURBO_VOLATILITY') return 'CUSTOM';
             return lastCmd.active_preset as RipplePresetId;
         }
         if (eaState?.paused) return 'NEWS_GUARD';
-        if (eaState?.active_config?.close_pos_leg1) {
-            return Number(eaState?.active_config?.lot_size || 0.01) >= 0.02 ? 'TURBO_MAX' : 'SWING_BOOST';
+        if (eaState?.active_config?.close_pos_leg1 && Number(eaState?.active_config?.lot_size || 0.01) >= 0.02) {
+            return 'TURBO_MAX';
         }
         return 'SAFE_STANDARD';
     })();
@@ -608,7 +611,6 @@ export default function RippleSciFiDashboard({
     };
 
     const getPresetLabel = (p: string) => {
-        if (p === 'SWING_BOOST' || p === 'TURBO_VOLATILITY') return 'SWING BOOST';
         if (p === 'TURBO_MAX') return 'TURBO MAX';
         if (p === 'NEWS_GUARD') return 'NEWS GUARD';
         if (p === 'CUSTOM') return 'CUSTOM';
@@ -645,15 +647,11 @@ export default function RippleSciFiDashboard({
             return;
         }
 
-        const maxMin =
-            selectedPresetDraft === 'TURBO_MAX'
-                ? 240
-                : selectedPresetDraft === 'NEWS_GUARD'
-                ? 480
-                : 1440;
-        const isUnlimited = selectedPresetDraft === 'SWING_BOOST' && presetDurationMin === 0;
+        const allowUnlimited = selectedPresetDraft === 'TURBO_MAX' && canTurboAlwaysOn;
+        const maxMin = selectedPresetDraft === 'NEWS_GUARD' ? 480 : (allowUnlimited ? 1440 : 240);
+        const isUnlimited = allowUnlimited && presetDurationMin === 0;
         const minDur = selectedPresetDraft === 'TURBO_MAX' ? 30 : 15;
-        const clampedMin = isUnlimited ? null : Math.max(minDur, Math.min(maxMin, Math.round(presetDurationMin || 120)));
+        const clampedMin = isUnlimited ? null : Math.max(minDur, Math.min(maxMin, Math.round(presetDurationMin || 60)));
 
         const nowMs = Date.now();
         let startMs = nowMs;
@@ -687,17 +685,6 @@ export default function RippleSciFiDashboard({
                 },
                 `ตั้งเวลาล่วงหน้า ${getPresetLabel(selectedPresetDraft)} เรียบร้อยแล้ว`
             );
-        } else if (selectedPresetDraft === 'SWING_BOOST') {
-            sendCommand(
-                {
-                    ...safeRevertConfig,
-                    close_pos_leg1: true,
-                    active_preset: 'SWING_BOOST',
-                    scheduled_preset: scheduleObj,
-                    action: eaState?.paused ? 'RESUME' : '',
-                },
-                'เปิดโหมด SWING BOOST แล้ว (รอ EA ยืนยันรอบถัดไป)'
-            );
         } else if (selectedPresetDraft === 'TURBO_MAX') {
             sendCommand(
                 {
@@ -709,7 +696,9 @@ export default function RippleSciFiDashboard({
                     scheduled_preset: scheduleObj,
                     action: eaState?.paused ? 'RESUME' : '',
                 },
-                'เปิดโหมด TURBO MAX (Lot 0.02 / SL 25) แล้ว — จะคืนค่า SAFE อัตโนมัติเมื่อครบเวลา'
+                isUnlimited
+                    ? 'เปิดโหมด TURBO MAX (เปิดยาว 24 ชม. — ทุน ≥ 30,000) แล้ว'
+                    : 'เปิดโหมด TURBO MAX (Lot 0.02 / SL 25) แล้ว — จะคืนค่า SAFE อัตโนมัติเมื่อครบเวลา'
             );
         } else {
             sendCommand(
@@ -1010,8 +999,6 @@ export default function RippleSciFiDashboard({
                                     'font-bold truncate',
                                     activePresetId === 'TURBO_MAX'
                                         ? 'text-orange-400'
-                                        : activePresetId === 'SWING_BOOST'
-                                        ? 'text-amber-300'
                                         : activePresetId === 'NEWS_GUARD'
                                         ? 'text-rose-300'
                                         : activePresetId === 'CUSTOM'
@@ -1021,8 +1008,6 @@ export default function RippleSciFiDashboard({
                             >
                                 {activePresetId === 'TURBO_MAX'
                                     ? 'TURBO MAX'
-                                    : activePresetId === 'SWING_BOOST'
-                                    ? 'SWING'
                                     : activePresetId === 'NEWS_GUARD'
                                     ? 'NEWS GUARD'
                                     : activePresetId === 'CUSTOM'
@@ -1209,8 +1194,8 @@ export default function RippleSciFiDashboard({
                             </span>
                         </div>
 
-                        {/* 4 Preset Cards */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {/* 2 Main Trading Presets + NEWS GUARD Utility */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {/* Preset 1: SAFE STANDARD */}
                             <button
                                 type="button"
@@ -1231,51 +1216,19 @@ export default function RippleSciFiDashboard({
                                     )}
                                 </div>
                                 <p className="text-[10px] font-sans text-slate-400 leading-relaxed">
-                                    ค่ามาตรฐาน 24 ชม. (Lot 0.01 + LINEAR 350 + Lock 20/18 + SL 15) แกร่งสุดทุกสภาพตลาด
+                                    ค่ามาตรฐาน 24 ชม. (Lot 0.01 + LINEAR 350 + Lock 20/18 + SL 15) เหมาะกับทุน ≥ 20,000 USC
                                 </p>
                             </button>
 
-                            {/* Preset 2: SWING BOOST */}
-                            <button
-                                type="button"
-                                disabled={!isV110OrHigher}
-                                onClick={() => {
-                                    setSelectedPresetDraft('SWING_BOOST');
-                                    if (presetDurationMin > 1440) setPresetDurationMin(120);
-                                }}
-                                className={cn(
-                                    'text-left rounded-xl p-3 border transition-all space-y-1',
-                                    !isV110OrHigher
-                                        ? 'bg-slate-900/40 border-slate-800 opacity-60 cursor-not-allowed'
-                                        : selectedPresetDraft === 'SWING_BOOST'
-                                        ? 'bg-amber-950/40 border-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
-                                        : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'
-                                )}
-                            >
-                                <div className="flex items-center justify-between gap-1">
-                                    <span className="text-xs font-bold text-amber-300">2. SWING BOOST</span>
-                                    {!isV110OrHigher ? (
-                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                                            ต้อง v1.10+
-                                        </span>
-                                    ) : activePresetId === 'SWING_BOOST' ? (
-                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                                            ใช้งานอยู่
-                                        </span>
-                                    ) : null}
-                                </div>
-                                <p className="text-[10px] font-sans text-slate-400 leading-relaxed">
-                                    เร่งเก็บรอบช่วงตลาดสวิง/ผันผวน (Lot 0.01 + เปิด PosLegs+Leg1) คุม DD ต่ำมาก เปิดยาวได้
-                                </p>
-                            </button>
-
-                            {/* Preset 3: TURBO MAX (High-Risk Short-Term) */}
+                            {/* Preset 2: TURBO MAX (Capital-Gated Always-On >= 30,000 USC) */}
                             <button
                                 type="button"
                                 disabled={!isV110OrHigher}
                                 onClick={() => {
                                     setSelectedPresetDraft('TURBO_MAX');
-                                    if (presetDurationMin === 0 || presetDurationMin > 240) setPresetDurationMin(60);
+                                    if (!canTurboAlwaysOn && (presetDurationMin === 0 || presetDurationMin > 240)) {
+                                        setPresetDurationMin(60);
+                                    }
                                 }}
                                 className={cn(
                                     'text-left rounded-xl p-3 border transition-all space-y-1',
@@ -1288,7 +1241,7 @@ export default function RippleSciFiDashboard({
                             >
                                 <div className="flex items-center justify-between gap-1">
                                     <span className="text-xs font-bold text-orange-400 flex items-center gap-1">
-                                        <Zap className="w-3.5 h-3.5" /> 3. TURBO MAX
+                                        <Zap className="w-3.5 h-3.5" /> 2. TURBO MAX
                                     </span>
                                     {!isV110OrHigher ? (
                                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
@@ -1298,18 +1251,22 @@ export default function RippleSciFiDashboard({
                                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/40">
                                             ใช้งานอยู่
                                         </span>
+                                    ) : canTurboAlwaysOn ? (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                                            เปิดยาวได้
+                                        </span>
                                     ) : (
                                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 border border-orange-500/35">
-                                            เสี่ยงสูง • 30m–4h
+                                            จำกัด 30m–4h
                                         </span>
                                     )}
                                 </div>
                                 <p className="text-[10px] font-sans text-slate-400 leading-relaxed">
-                                    ตัวซิ่งระยะสั้น (Lot 0.02 + LINEAR 350 + PosLeg1 + ปิดเร็ว 20/18 + SL 25) บังคับคืนค่า SAFE อัตโนมัติ
+                                    ตัวซิ่งกำไรแรง (Lot 0.02 + LINEAR 350 + PosLeg1 + 20/18 + SL 25) ปลดล็อกเปิดยาว 24 ชม. เมื่อทุน ≥ 30,000
                                 </p>
                             </button>
 
-                            {/* Preset 4: NEWS GUARD */}
+                            {/* Preset 3: NEWS GUARD */}
                             <button
                                 type="button"
                                 onClick={() => {
@@ -1324,7 +1281,7 @@ export default function RippleSciFiDashboard({
                                 )}
                             >
                                 <div className="flex items-center justify-between gap-1">
-                                    <span className="text-xs font-bold text-rose-300">4. NEWS GUARD</span>
+                                    <span className="text-xs font-bold text-rose-300">3. NEWS GUARD</span>
                                     {activePresetId === 'NEWS_GUARD' && (
                                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
                                             ใช้งานอยู่
@@ -1337,17 +1294,36 @@ export default function RippleSciFiDashboard({
                             </button>
                         </div>
 
-                        {/* High-Risk Warning Banner for TURBO MAX */}
+                        {/* Capital-Gated Info / Warning Banner for TURBO MAX */}
                         {selectedPresetDraft === 'TURBO_MAX' && (
-                            <div className="rounded-lg bg-orange-950/40 border border-orange-500/40 px-3 py-2 text-[10.5px] font-sans text-orange-200 flex items-start gap-2">
-                                <AlertTriangle className="w-4 h-4 text-orange-400 shrink-0 mt-0.5" />
+                            <div
+                                className={cn(
+                                    'rounded-lg border px-3 py-2 text-[10.5px] font-sans flex items-start gap-2',
+                                    canTurboAlwaysOn
+                                        ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
+                                        : 'bg-orange-950/40 border-orange-500/40 text-orange-200'
+                                )}
+                            >
+                                {canTurboAlwaysOn ? (
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                                ) : (
+                                    <AlertTriangle className="w-4 h-4 text-orange-400 shrink-0 mt-0.5" />
+                                )}
                                 <span>
-                                    <strong>คำเตือนความเสี่ยงสูง (TURBO MAX):</strong> เพิ่มขนาดไม้เป็น <strong>Lot 0.02 (2 เท่า)</strong> และ <strong>Rescue SL 25</strong> เพื่อเร่งกำไรระยะสั้น เหมาะกับพอร์ตทุน ≥ 20,000 USC และเปิดไม่เกิน 4 ชม. ระบบจะคืนค่า SAFE STANDARD ให้อัตโนมัติเมื่อครบเวลา
+                                    {canTurboAlwaysOn ? (
+                                        <>
+                                            <strong>ปลดล็อกเปิดยาว 24 ชม. แล้ว</strong> (Balance ปัจจุบัน {balanceVal.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ≥ 30,000) — เลือกเปิดยาวหรือตั้งเวลาทำงานได้ตามต้องการ (Lot 0.02 / SL 25 / PosLeg1)
+                                        </>
+                                    ) : (
+                                        <>
+                                            <strong>คำเตือนความเสี่ยงสูง (TURBO MAX):</strong> ทุนปัจจุบัน ({balanceVal.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}) ยังต่ำกว่า <strong>30,000 USC</strong> จึงจำกัดให้เปิดได้ครั้งละ <strong>30 นาที – 4 ชม.</strong> และคืนค่า SAFE STANDARD อัตโนมัติเมื่อครบเวลา (เมื่อทุน ≥ 30,000 จะปลดล็อกเปิดยาว 24 ชม. ให้อัตโนมัติ)
+                                        </>
+                                    )}
                                 </span>
                             </div>
                         )}
 
-                        {/* Timing & Duration Controls (for SWING_BOOST, TURBO_MAX, or NEWS_GUARD) */}
+                        {/* Timing & Duration Controls (for TURBO_MAX or NEWS_GUARD) */}
                         {selectedPresetDraft !== 'SAFE_STANDARD' && (
                             <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3 space-y-3 text-xs">
                                 {/* Start Timing: Now vs Schedule */}
@@ -1403,20 +1379,13 @@ export default function RippleSciFiDashboard({
                                         <span>ระยะเวลาทำงาน (ครบแล้ว Server คืนค่า SAFE STANDARD อัตโนมัติ):</span>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                        {(selectedPresetDraft === 'SWING_BOOST'
+                                        {(selectedPresetDraft === 'TURBO_MAX' && canTurboAlwaysOn
                                             ? [
                                                   { label: '1 ชม.', min: 60 },
                                                   { label: '2 ชม.', min: 120 },
                                                   { label: '4 ชม.', min: 240 },
                                                   { label: '8 ชม.', min: 480 },
-                                                  { label: 'เปิดยาว', min: 0 },
-                                              ]
-                                            : selectedPresetDraft === 'TURBO_MAX'
-                                            ? [
-                                                  { label: '30 นาที', min: 30 },
-                                                  { label: '1 ชม.', min: 60 },
-                                                  { label: '2 ชม.', min: 120 },
-                                                  { label: '4 ชม.', min: 240 },
+                                                  { label: 'เปิดยาว (24 ชม.)', min: 0 },
                                               ]
                                             : [
                                                   { label: '30 นาที', min: 30 },
@@ -1445,18 +1414,18 @@ export default function RippleSciFiDashboard({
                                             <Input
                                                 type="number"
                                                 min={selectedPresetDraft === 'TURBO_MAX' ? 30 : 15}
-                                                max={selectedPresetDraft === 'TURBO_MAX' ? 240 : selectedPresetDraft === 'NEWS_GUARD' ? 480 : 1440}
+                                                max={selectedPresetDraft === 'TURBO_MAX' ? (canTurboAlwaysOn ? 1440 : 240) : 480}
                                                 value={presetDurationMin === 0 ? '' : presetDurationMin}
                                                 placeholder={presetDurationMin === 0 ? '∞' : 'นาที'}
                                                 onChange={(e) => {
                                                     const mn = selectedPresetDraft === 'TURBO_MAX' ? 30 : 15;
-                                                    const mx = selectedPresetDraft === 'TURBO_MAX' ? 240 : selectedPresetDraft === 'NEWS_GUARD' ? 480 : 1440;
+                                                    const mx = selectedPresetDraft === 'TURBO_MAX' ? (canTurboAlwaysOn ? 1440 : 240) : 480;
                                                     setPresetDurationMin(Math.max(mn, Math.min(mx, Number(e.target.value) || 60)));
                                                 }}
                                                 className="w-20 h-7 bg-slate-950 border-slate-700 text-slate-100 text-xs px-2"
                                             />
                                             <span className="text-[10px] text-slate-400">
-                                                นาที (สูงสุด {selectedPresetDraft === 'TURBO_MAX' ? '4 ชม.' : selectedPresetDraft === 'NEWS_GUARD' ? '8 ชม.' : '24 ชม.'})
+                                                นาที (สูงสุด {selectedPresetDraft === 'TURBO_MAX' ? (canTurboAlwaysOn ? 'เปิดยาว' : '4 ชม.') : '8 ชม.'})
                                             </span>
                                         </div>
                                     </div>
@@ -1465,7 +1434,7 @@ export default function RippleSciFiDashboard({
                         )}
 
                         <Button
-                            disabled={saving || ((selectedPresetDraft === 'SWING_BOOST' || selectedPresetDraft === 'TURBO_MAX') && !isV110OrHigher)}
+                            disabled={saving || (selectedPresetDraft === 'TURBO_MAX' && !isV110OrHigher)}
                             onClick={() => setConfirmPresetDialog(true)}
                             className={cn(
                                 'w-full font-bold text-xs',
@@ -2334,8 +2303,8 @@ export default function RippleSciFiDashboard({
                                 <div className="flex justify-between">
                                     <span className="text-slate-400">ระยะเวลา:</span>
                                     <strong className="text-emerald-300">
-                                        {selectedPresetDraft === 'SWING_BOOST' && presetDurationMin === 0
-                                            ? 'เปิดยาว (จนกว่าจะเปลี่ยนเอง)'
+                                        {selectedPresetDraft === 'TURBO_MAX' && canTurboAlwaysOn && presetDurationMin === 0
+                                            ? 'เปิดยาว 24 ชม. (จนกว่าจะสลับกลับเอง)'
                                             : `${presetDurationMin} นาที (คืนค่า SAFE STANDARD อัตโนมัติ)`}
                                     </strong>
                                 </div>
