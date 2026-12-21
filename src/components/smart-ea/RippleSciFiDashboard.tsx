@@ -1323,6 +1323,16 @@ export default function RippleSciFiDashboard({
                             </div>
                         )}
 
+                        {/* Rescue Leg 17 Guard Banner for TURBO MAX */}
+                        {selectedPresetDraft === 'TURBO_MAX' && (eaState?.current_leg ?? 0) > (eaState?.max_legs ?? 16) && (
+                            <div className="rounded-lg border border-amber-500/50 bg-amber-950/40 px-3 py-2 text-[10.5px] font-sans text-amber-200 flex items-start gap-2">
+                                <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                                <span>
+                                    <strong>ขณะนี้มีไม้ RESCUE LEG 17 ค้างอยู่:</strong> ยังไม่สามารถเปิด <strong>TURBO MAX แบบเริ่มทันที</strong> ได้ เพราะจะขยาย SL ไม้กู้ภัยเดิมและยังถูกล็อกฝั่งตรงข้าม — กรุณารอให้ขา 17 ปิดก่อน (หรือเลือก <strong>ตั้งเวลาล่วงหน้า</strong> แทน)
+                                </span>
+                            </div>
+                        )}
+
                         {/* Timing & Duration Controls (for TURBO_MAX or NEWS_GUARD) */}
                         {selectedPresetDraft !== 'SAFE_STANDARD' && (
                             <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3 space-y-3 text-xs">
@@ -1434,21 +1444,27 @@ export default function RippleSciFiDashboard({
                         )}
 
                         {(() => {
+                            const isRescueLegActive = (eaState?.current_leg ?? 0) > (eaState?.max_legs ?? 16);
                             const isAlreadyActive =
                                 selectedPresetDraft === activePresetId &&
                                 !scheduledPreset &&
                                 (selectedPresetDraft === 'SAFE_STANDARD' || presetTimingMode === 'now');
+                            const isTurboBlockedByRescue =
+                                selectedPresetDraft === 'TURBO_MAX' &&
+                                isRescueLegActive &&
+                                presetTimingMode === 'now';
+                            const isBtnBlocked = isAlreadyActive || isTurboBlockedByRescue;
                             return (
                                 <Button
                                     disabled={
                                         saving ||
-                                        isAlreadyActive ||
+                                        isBtnBlocked ||
                                         (selectedPresetDraft === 'TURBO_MAX' && !isV110OrHigher)
                                     }
                                     onClick={() => setConfirmPresetDialog(true)}
                                     className={cn(
                                         'w-full font-bold text-xs',
-                                        isAlreadyActive
+                                        isBtnBlocked
                                             ? 'bg-slate-800 border border-slate-700 text-slate-400 cursor-not-allowed hover:bg-slate-800'
                                             : selectedPresetDraft === 'TURBO_MAX'
                                             ? 'bg-orange-500 hover:bg-orange-400 text-slate-950'
@@ -1459,11 +1475,15 @@ export default function RippleSciFiDashboard({
                                         <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
                                     ) : isAlreadyActive ? (
                                         <CheckCircle2 className="w-4 h-4 mr-1.5 text-emerald-400" />
+                                    ) : isTurboBlockedByRescue ? (
+                                        <ShieldAlert className="w-4 h-4 mr-1.5 text-amber-400" />
                                     ) : (
                                         <Rocket className="w-4 h-4 mr-1.5" />
                                     )}
                                     {isAlreadyActive
                                         ? `กำลังใช้งาน ${getPresetLabel(selectedPresetDraft)} อยู่แล้ว`
+                                        : isTurboBlockedByRescue
+                                        ? 'รอไม้ RESCUE LEG 17 ปิดก่อนเปิด TURBO MAX'
                                         : selectedPresetDraft === 'SAFE_STANDARD'
                                         ? 'สลับกลับเป็น SAFE STANDARD'
                                         : presetTimingMode === 'schedule'
@@ -2338,6 +2358,9 @@ export default function RippleSciFiDashboard({
                                 #{port} • {eaState?.open_pos ?? 0} ไม้ ({totalP >= 0 ? '+' : ''}{totalP.toFixed(2)})
                             </span>
                         </div>
+                        <p className="text-[10px] font-sans text-slate-400 border-t border-slate-800/80 pt-1.5">
+                            หมายเหตุ: การเปลี่ยน Preset มีผลกับ <strong className="text-slate-200">ไม้ใหม่</strong> เท่านั้น — ไม้เดิมที่เปิดอยู่จะคง Lot เดิมจนกว่าจะปิดรอบ
+                        </p>
                     </div>
 
                     <DialogFooter className="grid grid-cols-2 gap-2 sm:gap-2">
