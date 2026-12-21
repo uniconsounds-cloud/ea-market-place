@@ -1433,23 +1433,45 @@ export default function RippleSciFiDashboard({
                             </div>
                         )}
 
-                        <Button
-                            disabled={saving || (selectedPresetDraft === 'TURBO_MAX' && !isV110OrHigher)}
-                            onClick={() => setConfirmPresetDialog(true)}
-                            className={cn(
-                                'w-full font-bold text-xs',
-                                selectedPresetDraft === 'TURBO_MAX'
-                                    ? 'bg-orange-500 hover:bg-orange-400 text-slate-950'
-                                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                            )}
-                        >
-                            {saving ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <Rocket className="w-4 h-4 mr-1.5" />}
-                            {selectedPresetDraft === 'SAFE_STANDARD'
-                                ? 'สลับกลับเป็น SAFE STANDARD'
-                                : presetTimingMode === 'schedule'
-                                ? `ตั้งเวลาล่วงหน้า ${getPresetLabel(selectedPresetDraft)}`
-                                : `เปิดใช้งาน ${getPresetLabel(selectedPresetDraft)}`}
-                        </Button>
+                        {(() => {
+                            const isAlreadyActive =
+                                selectedPresetDraft === activePresetId &&
+                                !scheduledPreset &&
+                                (selectedPresetDraft === 'SAFE_STANDARD' || presetTimingMode === 'now');
+                            return (
+                                <Button
+                                    disabled={
+                                        saving ||
+                                        isAlreadyActive ||
+                                        (selectedPresetDraft === 'TURBO_MAX' && !isV110OrHigher)
+                                    }
+                                    onClick={() => setConfirmPresetDialog(true)}
+                                    className={cn(
+                                        'w-full font-bold text-xs',
+                                        isAlreadyActive
+                                            ? 'bg-slate-800 border border-slate-700 text-slate-400 cursor-not-allowed hover:bg-slate-800'
+                                            : selectedPresetDraft === 'TURBO_MAX'
+                                            ? 'bg-orange-500 hover:bg-orange-400 text-slate-950'
+                                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                    )}
+                                >
+                                    {saving ? (
+                                        <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                                    ) : isAlreadyActive ? (
+                                        <CheckCircle2 className="w-4 h-4 mr-1.5 text-emerald-400" />
+                                    ) : (
+                                        <Rocket className="w-4 h-4 mr-1.5" />
+                                    )}
+                                    {isAlreadyActive
+                                        ? `กำลังใช้งาน ${getPresetLabel(selectedPresetDraft)} อยู่แล้ว`
+                                        : selectedPresetDraft === 'SAFE_STANDARD'
+                                        ? 'สลับกลับเป็น SAFE STANDARD'
+                                        : presetTimingMode === 'schedule'
+                                        ? `ตั้งเวลาล่วงหน้า ${getPresetLabel(selectedPresetDraft)}`
+                                        : `เปิดใช้งาน ${getPresetLabel(selectedPresetDraft)}`}
+                                </Button>
+                            );
+                        })()}
                     </div>
                 )}
 
