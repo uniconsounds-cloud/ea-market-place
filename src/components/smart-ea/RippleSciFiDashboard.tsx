@@ -78,6 +78,21 @@ export interface ScheduledPresetInfo {
     revert_config?: Partial<RippleActiveConfig>;
 }
 
+export interface RippleMarketRegimeWindow {
+    adr: number;
+    span: number;
+    net: number;
+    br: number;
+    flips: number;
+    n?: number;
+}
+
+export interface RippleMarketRegime {
+    d7: RippleMarketRegimeWindow;
+    d30: RippleMarketRegimeWindow;
+    closes?: number[];
+}
+
 export interface RippleEAState {
     ea_type?: string;
     port_number: string;
@@ -118,6 +133,8 @@ export interface RippleEAState {
     legs?: RippleLegItem[];
     round_history?: RoundHistoryTuple[] | null;
     active_config?: RippleActiveConfig;
+    open_orders?: [string, number, number][];
+    market_regime?: RippleMarketRegime | null;
     last_ping?: string;
 }
 
@@ -164,7 +181,10 @@ export default function RippleSciFiDashboard({
         eaStateRef.current = eaState;
     }, [eaState]);
     const [lastCmd, setLastCmd] = useState<any>(null);
-    const [latestVersion, setLatestVersion] = useState<string>('1.11');
+    const [latestVersion, setLatestVersion] = useState<string>('1.12');
+    const [regimeWindow, setRegimeWindow] = useState<'d7' | 'd30'>('d30');
+    const [regimeExpanded, setRegimeExpanded] = useState<boolean>(false);
+    const [hoveredVuOrder, setHoveredVuOrder] = useState<{ side: string; price: number; leg: number } | null>(null);
     const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
     const [minBalanceInfo, setMinBalanceInfo] = useState<{ min: number; acc: number; tolPct: number }>({ min: 0, acc: 0, tolPct: 25 });
     const [clockNow, setClockNow] = useState<Date>(() => new Date());
@@ -1671,10 +1691,105 @@ export default function RippleSciFiDashboard({
 
             {/* Main Grid: Sci-Fi Concentric Ring + Telemetry Cards */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-                {/* Left: 16-Leg Concentric Ripple Core */}
+                {/* Left: Compact Left-Edge VU-Meter Ladder + 16-Leg Concentric Ripple Core */}
                 <Card className="lg:col-span-5 border-cyan-500/25 bg-[#070d1c]/95 text-slate-100">
-                    <CardContent className="p-4 flex flex-col items-center">
-                        <div className="relative flex items-center justify-center">
+                    <CardContent className="p-2 sm:p-3 flex flex-col items-center">
+                        <div className="relative w-full flex items-center justify-center">
+                            {/* Compact Left-Edge Order Price VU-Meter Ladder (Zero ring shrink on mobile) */}
+                            {Array.isArray(eaState?.open_orders) && (() => {
+                                const oo = eaState.open_orders;
+                                const isResActive = (eaState?.current_leg || 0) > maxLegs;
+                                const showBuyAnc = (eaState?.buy_anchor ?? 0) > 0 && !(isResActive && eaState?.active_side === 'SELL');
+                                const showSellAnc = (eaState?.sell_anchor ?? 0) > 0 && !(isResActive && eaState?.active_side === 'BUY');
+                                const curMid =
+                                    eaState?.bid && eaState?.ask
+                                        ? (eaState.bid + eaState.ask) / 2
+                                        : eaState?.bid || eaState?.ask || 0;
+                                const ptsList: number[] = [];
+                                if (curMid > 0) ptsList.push(curMid);
+                                oo.forEach((o) => {
+                                    if (o[1] > 0) ptsList.push(o[1]);
+                                });
+                                if (showBuyAnc) ptsList.push(eaState!.buy_anchor);
+                                if (showSellAnc) ptsList.push(eaState!.sell_anchor);
+                                const rawMax = ptsList.length > 0 ? Math.max(...ptsList) : 100;
+                                const rawMin = ptsList.length > 0 ? Math.min(...ptsList) : 0;
+                                const rawSpan = Math.max(2, rawMax - rawMin);
+                                const pad = rawSpan * 0.08;
+                                const maxP = rawMax + pad;
+                                const minP = rawMin - pad;
+                                const toPct = (p: number) => Math.max(0, Math.min(100, ((maxP - p) / (maxP - minP)) * 100));
+                                return (
+                                    <div
+                                        className="absolute left-0 top-1 bottom-1 w-[42px] sm:w-[50px] z-10 rounded-lg border border-cyan-500/25 bg-[#040a16]/95 flex flex-col px-0.5 py-1 shadow-[inset_0_0_12px_rgba(6,182,212,0.08)]"
+                                        title={`VU Ladder: ${oo.length} ไม้ (Span ${(rawSpan * 100).toFixed(0)} pts)`}
+                                    >
+                                        <span className="text-[7px] font-mono text-slate-500 text-center leading-none tabular-nums">
+                                            {maxP.toFixed(1)}
+                                        </span>
+                                        <div className="relative flex-1 my-1 border-x border-slate-700/40 bg-[repeating-linear-gradient(to_bottom,rgba(148,163,184,0.07)_0px,rgba(148,163,184,0.07)_1px,transparent_1px,transparent_14px)]">
+                                            {oo.map((o, idx) => {
+                                                const sd = o[0];
+                                                const pr = o[1];
+                                                const lg = o[2];
+                                                const isRes = sd === 'R';
+                                                const isBuy = sd === 'B';
+                                                return (
+                                                    <div
+                                                        key={`${sd}-${pr}-${idx}`}
+                                                        style={{ top: `${toPct(pr).toFixed(2)}%` }}
+                                                        onMouseEnter={() => setHoveredVuOrder({ side: sd, price: pr, leg: lg })}
+                                                        onClick={() => setHoveredVuOrder({ side: sd, price: pr, leg: lg })}
+                                                        className={cn(
+                                                            'absolute -translate-y-1/2 rounded-[2px] cursor-pointer transition-all hover:brightness-150',
+                                                            isRes
+                                                                ? 'left-[2px] right-[2px] h-[4px] bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)] z-[3]'
+                                                                : isBuy
+                                                                ? 'left-[3px] right-[3px] h-[3px] bg-cyan-400/90 shadow-[0_0_5px_rgba(34,211,238,0.55)]'
+                                                                : 'left-[3px] right-[3px] h-[3px] bg-rose-400/90 shadow-[0_0_5px_rgba(251,113,133,0.55)]'
+                                                        )}
+                                                    />
+                                                );
+                                            })}
+                                            {showBuyAnc && (
+                                                <span
+                                                    style={{ top: `${toPct(eaState!.buy_anchor).toFixed(2)}%` }}
+                                                    className="absolute -left-[2px] -translate-y-1/2 text-[9px] leading-none text-sky-400 font-black pointer-events-none z-[4]"
+                                                >
+                                                    ▸
+                                                </span>
+                                            )}
+                                            {showSellAnc && (
+                                                <span
+                                                    style={{ top: `${toPct(eaState!.sell_anchor).toFixed(2)}%` }}
+                                                    className="absolute -right-[2px] -translate-y-1/2 text-[9px] leading-none text-rose-400 font-black pointer-events-none z-[4]"
+                                                >
+                                                    ◂
+                                                </span>
+                                            )}
+                                            {curMid > 0 && (
+                                                <div
+                                                    style={{ top: `${toPct(curMid).toFixed(2)}%` }}
+                                                    className="absolute left-0 right-0 h-[1.5px] bg-slate-100 shadow-[0_0_5px_rgba(241,245,249,0.9)] -translate-y-1/2 pointer-events-none z-[5]"
+                                                >
+                                                    <span className="absolute right-[1px] -top-[9px] text-[6.5px] leading-tight font-mono font-extrabold bg-slate-100 text-slate-950 px-0.5 rounded-[2px] tabular-nums">
+                                                        {curMid.toFixed(0)}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </div>
+                                        <span className="text-[7px] font-mono text-slate-500 text-center leading-none tabular-nums">
+                                            {minP.toFixed(1)}
+                                        </span>
+                                        <div className="flex justify-between text-[6.5px] font-mono leading-none mt-0.5 px-0.5">
+                                            <span className="text-sky-400">B</span>
+                                            <span className="text-amber-400">R</span>
+                                            <span className="text-rose-400">S</span>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
+
                             <canvas
                                 ref={canvasRef}
                                 width={360}
@@ -1712,6 +1827,17 @@ export default function RippleSciFiDashboard({
                                 </span>
                             </div>
                         </div>
+
+                        {hoveredVuOrder && Array.isArray(eaState?.open_orders) && (
+                            <div className="w-full mt-1.5 rounded-md border border-slate-800 bg-slate-900/80 px-2.5 py-1 flex items-center justify-between text-[10px] font-mono">
+                                <span className={hoveredVuOrder.side === 'R' ? 'text-amber-300 font-bold' : hoveredVuOrder.side === 'B' ? 'text-sky-300 font-bold' : 'text-rose-300 font-bold'}>
+                                    {hoveredVuOrder.side === 'R' ? 'RESCUE' : hoveredVuOrder.side === 'B' ? 'BUY' : 'SELL'} L{hoveredVuOrder.leg} @ {hoveredVuOrder.price.toFixed(2)}
+                                </span>
+                                <button type="button" onClick={() => setHoveredVuOrder(null)} className="text-slate-500 hover:text-slate-300">
+                                    ×
+                                </button>
+                            </div>
+                        )}
 
                         {/* Anchors */}
                         <div className="w-full grid grid-cols-2 gap-2 mt-2 font-mono text-xs">
@@ -1773,7 +1899,7 @@ export default function RippleSciFiDashboard({
                             <div className="flex items-center justify-between text-xs">
                                 <span className="text-cyan-300 font-bold flex items-center gap-1.5">
                                     <ShieldAlert className="w-4 h-4 text-cyan-400" />
-                                    PROTECTION &amp; RECOVERY HUD (v1.11 Hybrid)
+                                    PROTECTION &amp; RECOVERY HUD (v1.12 Hybrid)
                                 </span>
                                 <span className="text-[11px] text-emerald-300">
                                     ProfitBank: {(eaState?.profit_bank ?? 0).toFixed(2)}
@@ -2200,6 +2326,174 @@ export default function RippleSciFiDashboard({
                         );
                     })()}
                 </div>
+            </div>
+
+            {/* Market Regime Indicator (7D / 30D + R1-R5 + 3 Green Signals) */}
+            {(() => {
+                const mr = eaState?.market_regime;
+                if (!mr) {
+                    return (
+                        <div className="rounded-xl border border-slate-800 bg-[#060c1a]/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                            <span className="flex items-center gap-1.5">
+                                <Activity className="w-3.5 h-3.5 text-slate-500" />
+                                MARKET REGIME (7D/30D)
+                            </span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300">
+                                อัปเดต v1.12 เพื่อเปิดใช้
+                            </span>
+                        </div>
+                    );
+                }
+                const w = regimeWindow === 'd7' ? mr.d7 : mr.d30;
+                const eqGap = Math.max(0, (eaState?.balance ?? 0) - (eaState?.equity ?? 0));
+                const sigClean = eqGap < 500;
+                const sigSwing = (w?.br ?? 1) <= 0.50;
+                const sigAdr = (w?.adr ?? 0) >= 8000;
+                const greenCnt = (sigClean ? 1 : 0) + (sigSwing ? 1 : 0) + (sigAdr ? 1 : 0);
+
+                // Pattern-based 5-regime classification (R1-R5)
+                const profiles = [
+                    { id: 'R1', name: 'POWER TREND', th: 'เทรนด์แรงต่อเนื่อง', adr: 10340, span: 67717, br: 0.56, hint: 'SAFE / TURBO MAX', cls: 'text-emerald-300 border-emerald-500/40 bg-emerald-950/35' },
+                    { id: 'R2', name: 'BOUNCE WAVE', th: 'คลื่นลงสลับเด้ง', adr: 9628, span: 39969, br: 0.48, hint: 'SAFE / TURBO MAX', cls: 'text-cyan-300 border-cyan-500/40 bg-cyan-950/35' },
+                    { id: 'R3', name: 'WIDE RANGE', th: 'ไซด์เวย์กรอบกว้าง', adr: 8736, span: 24206, br: 0.42, hint: 'เน้น SAFE', cls: 'text-sky-300 border-sky-500/40 bg-sky-950/35' },
+                    { id: 'R4', name: 'SLOW DRIFT', th: 'ซึมช้า แรงเหวี่ยงต่ำ', adr: 6928, span: 35679, br: 0.54, hint: 'เน้น SAFE รอจังหวะ', cls: 'text-amber-300 border-amber-500/40 bg-amber-950/35' },
+                    { id: 'R5', name: 'WHIPSAW STORM', th: 'ลากแรง–ทุบสวนหนัก', adr: 10404, span: 72147, br: 0.70, hint: 'ระวัง DD สูง • ค้าง SAFE', cls: 'text-rose-300 border-rose-500/40 bg-rose-950/35' },
+                ];
+                const scaleSpan = regimeWindow === 'd7' ? 2.5 : 1;
+                let best = profiles[2];
+                let bestDist = Infinity;
+                for (const p of profiles) {
+                    const da = ((w?.adr ?? 0) - p.adr) / 3500;
+                    const ds = ((w?.span ?? 0) * scaleSpan - p.span) / 40000;
+                    const db = ((w?.br ?? 0.5) - p.br) / 0.25;
+                    const dist = Math.sqrt(da * da * 1.4 + ds * ds + db * db * 1.2);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        best = p;
+                    }
+                }
+                const matchPct = Math.max(45, Math.min(98, Math.round(100 - bestDist * 22)));
+                const closes = Array.isArray(mr.closes) ? (regimeWindow === 'd7' ? mr.closes.slice(-7) : mr.closes) : [];
+                const cMin = closes.length > 1 ? Math.min(...closes) : 0;
+                const cMax = closes.length > 1 ? Math.max(...closes) : 1;
+                const cSpan = Math.max(1, cMax - cMin);
+                const sparkPts = closes
+                    .map((c, i) => `${((i / Math.max(1, closes.length - 1)) * 220).toFixed(1)},${(38 - ((c - cMin) / cSpan) * 32).toFixed(1)}`)
+                    .join(' ');
+
+                return (
+                    <div className="rounded-xl border border-cyan-500/25 bg-[#060c1a]/95 overflow-hidden font-mono">
+                        <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <button
+                                type="button"
+                                onClick={() => setRegimeExpanded((v) => !v)}
+                                className="flex flex-wrap items-center gap-2 text-left flex-1 min-w-0"
+                            >
+                                <span className={cn('px-2 py-0.5 rounded border text-[10px] font-bold', best.cls)}>
+                                    {best.id} • {best.name} {matchPct}%
+                                </span>
+                                <span className="flex items-center gap-1" title={`3 สัญญาณเขียว: ${greenCnt}/3`}>
+                                    <span className={cn('w-2 h-2 rounded-full', sigClean ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-slate-700')} />
+                                    <span className={cn('w-2 h-2 rounded-full', sigSwing ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-slate-700')} />
+                                    <span className={cn('w-2 h-2 rounded-full', sigAdr ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-slate-700')} />
+                                </span>
+                                <span className="text-slate-400 tabular-nums hidden sm:inline">
+                                    ADR {(w?.adr ?? 0).toLocaleString()} • SPAN {((w?.span ?? 0) / 1000).toFixed(1)}k
+                                </span>
+                                <ChevronDown className={cn('w-3.5 h-3.5 text-slate-400 transition-transform', regimeExpanded && 'rotate-180')} />
+                            </button>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                                {(['d7', 'd30'] as const).map((k) => (
+                                    <button
+                                        key={k}
+                                        type="button"
+                                        onClick={() => setRegimeWindow(k)}
+                                        className={cn(
+                                            'px-2 py-0.5 rounded text-[10px] font-bold border transition-all',
+                                            regimeWindow === k
+                                                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                                                : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                                        )}
+                                    >
+                                        {k === 'd7' ? '7D' : '30D'}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {regimeExpanded && (
+                            <div className="px-3 pb-3 pt-2 border-t border-cyan-500/15 space-y-2.5 bg-[#040914]/90">
+                                <div className="grid grid-cols-3 gap-2 text-[10px]">
+                                    <div className={cn('rounded-lg border p-2', sigClean ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-200' : 'border-slate-800 bg-slate-900/60 text-slate-400')}>
+                                        <div className="font-bold">1. พอร์ตโล่ง</div>
+                                        <div className="tabular-nums mt-0.5">EqGap {eqGap.toFixed(0)}</div>
+                                    </div>
+                                    <div className={cn('rounded-lg border p-2', sigSwing ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-200' : 'border-slate-800 bg-slate-900/60 text-slate-400')}>
+                                        <div className="font-bold">2. กราฟสลับทิศ</div>
+                                        <div className="tabular-nums mt-0.5">B/R {(w?.br ?? 0).toFixed(2)}</div>
+                                    </div>
+                                    <div className={cn('rounded-lg border p-2', sigAdr ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-200' : 'border-slate-800 bg-slate-900/60 text-slate-400')}>
+                                        <div className="font-bold">3. แรงวิ่งถึงเกณฑ์</div>
+                                        <div className="tabular-nums mt-0.5">ADR {(w?.adr ?? 0).toLocaleString()}</div>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                                    {sparkPts && (
+                                        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                                            <div className="text-[9.5px] text-slate-400 mb-1 flex justify-between">
+                                                <span>SPARKLINE ({regimeWindow === 'd7' ? '7D' : '30D'})</span>
+                                                <span className="tabular-nums">
+                                                    NET {(w?.net ?? 0) >= 0 ? '+' : ''}{(w?.net ?? 0).toLocaleString()} pts
+                                                </span>
+                                            </div>
+                                            <svg viewBox="0 0 220 42" className="w-full h-10">
+                                                <polyline fill="none" stroke="#22d3ee" strokeWidth="1.8" points={sparkPts} />
+                                            </svg>
+                                        </div>
+                                    )}
+                                    <div className="space-y-1.5 text-[10px]">
+                                        <div className="font-sans text-slate-200">
+                                            รูปแบบตรงสุด: <strong>{best.th}</strong> • คำแนะนำ: <strong className="text-cyan-300">{best.hint}</strong>
+                                        </div>
+                                        <div className="flex flex-wrap gap-1">
+                                            {profiles.map((p) => (
+                                                <span key={p.id} className={cn('px-1.5 py-0.5 rounded border text-[9px]', p.id === best.id ? p.cls : 'border-slate-800 text-slate-500')}>
+                                                    {p.id}
+                                                </span>
+                                            ))}
+                                        </div>
+                                        <p className="text-[9.5px] font-sans text-slate-500">
+                                            * อ้างอิงสถิติย้อนหลัง 5 เดือน เพื่อประเมินพฤติกรรมตลาด (ไม่ใช่การันตีผลลัพธ์ในอนาคต)
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            })()}
+
+            {/* Balance Transparency Strip (matches Rescue Drain & ProfitBank to MT5 Balance) */}
+            <div className="rounded-lg border border-slate-800/80 bg-[#060c1a]/70 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-slate-400">
+                <div className="flex flex-wrap items-center gap-3">
+                    <span>
+                        Rescue SL สะสม:{' '}
+                        <strong className="text-amber-300 tabular-nums">
+                            {eaState?.rescue_sl_streak ?? 0}x (-{(eaState?.rescue_drain_usd ?? 0).toFixed(2)})
+                        </strong>
+                    </span>
+                    <span>
+                        ProfitBank:{' '}
+                        <strong className="text-emerald-300 tabular-nums">
+                            {(eaState?.profit_bank ?? 0).toFixed(2)}
+                        </strong>
+                    </span>
+                </div>
+                <span className="text-[9.5px] text-slate-500 font-sans">
+                    * แถบประวัติแสดง 50 รอบล่าสุด (ซ่อนรายการตัดเล็ก &lt; 5.0)
+                </span>
             </div>
 
             {/* Bottom Closed Cycle History Bar (Matched to Vortex RoundHistoryBar) */}

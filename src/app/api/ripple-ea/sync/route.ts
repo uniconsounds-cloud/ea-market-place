@@ -291,6 +291,17 @@ export async function POST(req: Request) {
             legs: normalizedLegs,
             round_history: mergedRoundHistory,
             active_config: (body.active_config && Object.keys(body.active_config).length > 0) ? body.active_config : existingActiveConfig,
+            ...(Array.isArray(body.open_orders)
+                ? {
+                      open_orders: body.open_orders
+                          .slice(0, 250)
+                          .filter((o: any) => Array.isArray(o) && o.length >= 3)
+                          .map((o: any) => [String(o[0]), Number(o[1] || 0), Number(o[2] || 0)]),
+                  }
+                : {}),
+            ...(body.market_regime && typeof body.market_regime === 'object'
+                ? { market_regime: body.market_regime }
+                : {}),
             last_ping: nowIso,
             _telemetry: {
                 req_bytes: reqBytes,
