@@ -1741,12 +1741,12 @@ export default function RippleSciFiDashboard({
                                                         onMouseEnter={() => setHoveredVuOrder({ side: sd, price: pr, leg: lg })}
                                                         onClick={() => setHoveredVuOrder({ side: sd, price: pr, leg: lg })}
                                                         className={cn(
-                                                            'absolute -translate-y-1/2 rounded-[2px] cursor-pointer transition-all hover:brightness-150',
+                                                            'absolute -translate-y-1/2 cursor-pointer transition-all hover:brightness-125',
                                                             isRes
-                                                                ? 'left-[2px] right-[2px] h-[4px] bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)] z-[3]'
+                                                                ? 'left-[2px] right-[2px] h-[2px] bg-amber-400 z-[3]'
                                                                 : isBuy
-                                                                ? 'left-[3px] right-[3px] h-[3px] bg-cyan-400/90 shadow-[0_0_5px_rgba(34,211,238,0.55)]'
-                                                                : 'left-[3px] right-[3px] h-[3px] bg-rose-400/90 shadow-[0_0_5px_rgba(251,113,133,0.55)]'
+                                                                ? 'left-[3px] right-[3px] h-[1px] bg-cyan-400/95'
+                                                                : 'left-[3px] right-[3px] h-[1px] bg-rose-400/95'
                                                         )}
                                                     />
                                                 );
