@@ -118,6 +118,10 @@ export interface RippleEAState {
     buy_anchor: number;
     sell_anchor: number;
     profit_bank: number;
+    fc_count?: number;
+    fc_sum?: number;
+    fc_win_spent?: number;
+    fc_win_budget?: number;
     rescue_sl_streak: number;
     rescue_drain_usd: number;
     early_active: boolean;
@@ -2546,6 +2550,14 @@ export default function RippleSciFiDashboard({
                             {(eaState?.profit_bank ?? 0).toFixed(2)}
                         </strong>
                     </span>
+                    {eaState?.fc_count !== undefined && (
+                        <span>
+                            ForceCut (3H):{' '}
+                            <strong className="text-rose-300 tabular-nums">
+                                {(eaState.fc_win_spent ?? 0).toFixed(0)}/{(eaState.fc_win_budget ?? 0).toFixed(0)} ({eaState.fc_count}x / -{(eaState.fc_sum ?? 0).toFixed(2)})
+                            </strong>
+                        </span>
+                    )}
                 </div>
                 <span className="text-[9.5px] text-slate-500 font-sans">
                     * แถบประวัติแสดง 50 รอบล่าสุด (ซ่อนรายการตัดเล็ก &lt; 5.0)

@@ -276,6 +276,14 @@ export async function POST(req: Request) {
             buy_anchor: Number(body.buy_anchor || 0),
             sell_anchor: Number(body.sell_anchor || 0),
             profit_bank: Number(body.profit_bank || 0),
+            ...(body.fc_count !== undefined
+                ? {
+                      fc_count: Number(body.fc_count || 0),
+                      fc_sum: Number(body.fc_sum || 0),
+                      fc_win_spent: Number(body.fc_win_spent || 0),
+                      fc_win_budget: Number(body.fc_win_budget || 0),
+                  }
+                : {}),
             rescue_sl_streak: Number(body.rescue_sl_streak || 0),
             rescue_drain_usd: Number(body.rescue_drain_usd || 0),
             early_active: Boolean(body.early_active),
