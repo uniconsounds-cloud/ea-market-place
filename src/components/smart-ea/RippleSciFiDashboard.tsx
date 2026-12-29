@@ -1719,12 +1719,19 @@ export default function RippleSciFiDashboard({
                                 const maxP = rawMax + pad;
                                 const minP = rawMin - pad;
                                 const toPct = (p: number) => Math.max(0, Math.min(100, ((maxP - p) / (maxP - minP)) * 100));
+                                const upperDistPts = curMid > 0 ? Math.max(0, Math.round((rawMax - curMid) * 100)) : 0;
+                                const lowerDistPts = curMid > 0 ? Math.max(0, Math.round((curMid - rawMin) * 100)) : 0;
+                                const maxPct = toPct(rawMax);
+                                const minPct = toPct(rawMin);
+                                const curPct = curMid > 0 ? toPct(curMid) : 50;
+                                const upperSpanPct = Math.max(0, curPct - maxPct);
+                                const lowerSpanPct = Math.max(0, minPct - curPct);
                                 return (
                                     <div
-                                        className="absolute left-0 top-1 bottom-1 w-[42px] sm:w-[50px] z-10 rounded-lg border border-cyan-500/25 bg-[#040a16]/95 flex flex-col px-0.5 py-1 shadow-[inset_0_0_12px_rgba(6,182,212,0.08)]"
-                                        title={`VU Ladder: ${oo.length} ไม้ (Span ${(rawSpan * 100).toFixed(0)} pts)`}
+                                        className="absolute left-0 top-1 bottom-1 w-[34px] sm:w-[40px] z-10 rounded-lg border border-cyan-500/25 bg-[#040a16]/95 flex flex-col px-0.5 py-1 shadow-[inset_0_0_12px_rgba(6,182,212,0.08)]"
+                                        title={`VU Ladder: ${oo.length} ไม้ (Span ${(rawSpan * 100).toFixed(0)} pts | High +${upperDistPts} / Low -${lowerDistPts})`}
                                     >
-                                        <span className="text-[7px] font-mono text-slate-500 text-center leading-none tabular-nums">
+                                        <span className="text-[6.5px] font-mono tracking-tighter text-slate-500 text-center leading-none tabular-nums">
                                             {maxP.toFixed(1)}
                                         </span>
                                         <div className="relative flex-1 my-1 border-x border-slate-700/40 bg-[repeating-linear-gradient(to_bottom,rgba(148,163,184,0.07)_0px,rgba(148,163,184,0.07)_1px,transparent_1px,transparent_14px)]">
@@ -1743,10 +1750,10 @@ export default function RippleSciFiDashboard({
                                                         className={cn(
                                                             'absolute -translate-y-1/2 cursor-pointer transition-all hover:brightness-125',
                                                             isRes
-                                                                ? 'left-[2px] right-[2px] h-[2px] bg-amber-400 z-[3]'
+                                                                ? 'left-[1px] right-[1px] h-[2px] bg-amber-400 z-[3]'
                                                                 : isBuy
-                                                                ? 'left-[3px] right-[3px] h-[1px] bg-cyan-400/95'
-                                                                : 'left-[3px] right-[3px] h-[1px] bg-rose-400/95'
+                                                                ? 'left-[2px] right-[2px] h-[1px] bg-cyan-400/95'
+                                                                : 'left-[2px] right-[2px] h-[1px] bg-rose-400/95'
                                                         )}
                                                     />
                                                 );
@@ -1754,7 +1761,7 @@ export default function RippleSciFiDashboard({
                                             {showBuyAnc && (
                                                 <span
                                                     style={{ top: `${toPct(eaState!.buy_anchor).toFixed(2)}%` }}
-                                                    className="absolute -left-[2px] -translate-y-1/2 text-[9px] leading-none text-sky-400 font-black pointer-events-none z-[4]"
+                                                    className="absolute -left-[2px] -translate-y-1/2 text-[8px] leading-none text-sky-400 font-black pointer-events-none z-[4]"
                                                 >
                                                     ▸
                                                 </span>
@@ -1762,26 +1769,75 @@ export default function RippleSciFiDashboard({
                                             {showSellAnc && (
                                                 <span
                                                     style={{ top: `${toPct(eaState!.sell_anchor).toFixed(2)}%` }}
-                                                    className="absolute -right-[2px] -translate-y-1/2 text-[9px] leading-none text-rose-400 font-black pointer-events-none z-[4]"
+                                                    className="absolute -right-[2px] -translate-y-1/2 text-[8px] leading-none text-rose-400 font-black pointer-events-none z-[4]"
                                                 >
                                                     ◂
                                                 </span>
                                             )}
                                             {curMid > 0 && (
                                                 <div
-                                                    style={{ top: `${toPct(curMid).toFixed(2)}%` }}
+                                                    style={{ top: `${curPct.toFixed(2)}%` }}
                                                     className="absolute left-0 right-0 h-[1.5px] bg-slate-100 shadow-[0_0_5px_rgba(241,245,249,0.9)] -translate-y-1/2 pointer-events-none z-[5]"
                                                 >
-                                                    <span className="absolute right-[1px] -top-[9px] text-[6.5px] leading-tight font-mono font-extrabold bg-slate-100 text-slate-950 px-0.5 rounded-[2px] tabular-nums">
+                                                    <span className="absolute right-[1px] -top-[9px] text-[6px] tracking-tighter leading-tight font-mono font-extrabold bg-slate-100 text-slate-950 px-0.5 rounded-[2px] tabular-nums">
                                                         {curMid.toFixed(0)}
                                                     </span>
                                                 </div>
                                             )}
+                                            {/* Vertical distance dimension lines (High <-> Current <-> Low) */}
+                                            {curMid > 0 && (upperDistPts > 0 || lowerDistPts > 0) && (
+                                                <div className="absolute top-0 bottom-0 left-[calc(100%+5px)] w-[30px] pointer-events-none z-[6]">
+                                                    {upperDistPts > 0 && (
+                                                        <div
+                                                            style={{
+                                                                top: `${maxPct.toFixed(2)}%`,
+                                                                height: `${upperSpanPct.toFixed(2)}%`,
+                                                            }}
+                                                            className="absolute left-0 w-[1px] bg-sky-400/60"
+                                                        >
+                                                            <span className="absolute top-0 left-0 w-[4px] h-[1px] bg-sky-400/80" />
+                                                            <span className="absolute bottom-0 left-0 w-[4px] h-[1px] bg-sky-400/80" />
+                                                            <span
+                                                                className={cn(
+                                                                    'absolute left-[4px] text-[6.5px] font-mono leading-none font-bold text-sky-300 bg-[#040a16]/85 px-0.5 py-[1px] rounded-[2px] tabular-nums whitespace-nowrap',
+                                                                    upperSpanPct >= 10
+                                                                        ? 'top-1/2 -translate-y-1/2'
+                                                                        : '-top-[9px]'
+                                                                )}
+                                                            >
+                                                                +{upperDistPts}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                    {lowerDistPts > 0 && (
+                                                        <div
+                                                            style={{
+                                                                top: `${curPct.toFixed(2)}%`,
+                                                                height: `${lowerSpanPct.toFixed(2)}%`,
+                                                            }}
+                                                            className="absolute left-0 w-[1px] bg-rose-400/60"
+                                                        >
+                                                            <span className="absolute top-0 left-0 w-[4px] h-[1px] bg-rose-400/80" />
+                                                            <span className="absolute bottom-0 left-0 w-[4px] h-[1px] bg-rose-400/80" />
+                                                            <span
+                                                                className={cn(
+                                                                    'absolute left-[4px] text-[6.5px] font-mono leading-none font-bold text-rose-300 bg-[#040a16]/85 px-0.5 py-[1px] rounded-[2px] tabular-nums whitespace-nowrap',
+                                                                    lowerSpanPct >= 10
+                                                                        ? 'top-1/2 -translate-y-1/2'
+                                                                        : '-bottom-[9px]'
+                                                                )}
+                                                            >
+                                                                -{lowerDistPts}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
-                                        <span className="text-[7px] font-mono text-slate-500 text-center leading-none tabular-nums">
+                                        <span className="text-[6.5px] font-mono tracking-tighter text-slate-500 text-center leading-none tabular-nums">
                                             {minP.toFixed(1)}
                                         </span>
-                                        <div className="flex justify-between text-[6.5px] font-mono leading-none mt-0.5 px-0.5">
+                                        <div className="flex justify-between text-[6px] font-mono leading-none mt-0.5 px-0.5">
                                             <span className="text-sky-400">B</span>
                                             <span className="text-amber-400">R</span>
                                             <span className="text-rose-400">S</span>
