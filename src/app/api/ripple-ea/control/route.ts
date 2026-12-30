@@ -54,10 +54,8 @@ export async function GET(req: Request) {
                 return !(typ === 'CUT' && (Math.abs(pnl) < 0.005 || (trades <= 2 && Math.abs(pnl) < 5.0)));
             });
         }
-        if (state && mainPortRow?.account_type && (mainPortRow.account_type === 'USC' || mainPortRow.account_type === 'USD')) {
-            if (!state.currency || mainPortRow.account_type === 'USC') {
-                state.currency = mainPortRow.account_type;
-            }
+        if (state && !state.currency && mainPortRow?.account_type && (mainPortRow.account_type === 'USC' || mainPortRow.account_type === 'USD')) {
+            state.currency = mainPortRow.account_type;
         }
         if (cmdRow?.system_code) {
             try { command = JSON.parse(cmdRow.system_code); } catch { command = null; }
