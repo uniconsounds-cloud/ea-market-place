@@ -15,7 +15,7 @@ interface ParsedRound {
     trades: number;
     pnl: number;
     durationSec: number;
-    closeType: 'GRID' | 'HEDGE' | 'HEDGE_ALL' | 'CUT';
+    closeType: 'GRID' | 'HEDGE' | 'HEDGE_ALL' | 'CUT' | 'FCUT';
 }
 
 function formatDuration(sec: number): string {
@@ -58,7 +58,9 @@ export default function RoundHistoryBar({ rounds, currency = 'USD' }: RoundHisto
         return sorted.map((r, i) => {
             const rawType = typeof r[4] === 'string' ? r[4].toUpperCase() : 'GRID';
             const closeType: ParsedRound['closeType'] =
-                rawType === 'HEDGE' || rawType === 'HEDGE_ALL' || rawType === 'CUT' ? rawType : 'GRID';
+                rawType === 'HEDGE' || rawType === 'HEDGE_ALL' || rawType === 'CUT' || rawType === 'FCUT'
+                    ? rawType
+                    : 'GRID';
             return {
                 idx: total - i, // 1 = latest (rightmost), N = oldest (leftmost)
                 time: Number(r[0]) || 0,
@@ -167,6 +169,8 @@ export default function RoundHistoryBar({ rounds, currency = 'USD' }: RoundHisto
                                             ? 'border-fuchsia-400/60 bg-fuchsia-500/15 text-fuchsia-200'
                                             : activeItem.closeType === 'HEDGE_ALL'
                                             ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                                            : activeItem.closeType === 'FCUT'
+                                            ? 'border-rose-400/70 bg-rose-500/20 text-rose-200'
                                             : activeItem.closeType === 'CUT'
                                             ? 'border-orange-400/60 bg-orange-500/15 text-orange-200'
                                             : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
@@ -176,6 +180,8 @@ export default function RoundHistoryBar({ rounds, currency = 'USD' }: RoundHisto
                                         ? 'ปิด Hedge'
                                         : activeItem.closeType === 'HEDGE_ALL'
                                         ? 'ปิดรวบ + Hedge'
+                                        : activeItem.closeType === 'FCUT'
+                                        ? 'ForceCut'
                                         : activeItem.closeType === 'CUT'
                                         ? 'ตัดไม้ค้าง'
                                         : 'ปิดรวบรอบ'}
@@ -266,6 +272,8 @@ export default function RoundHistoryBar({ rounds, currency = 'USD' }: RoundHisto
                                                             ? 'bg-fuchsia-400'
                                                             : item.closeType === 'HEDGE_ALL'
                                                             ? 'bg-amber-400'
+                                                            : item.closeType === 'FCUT'
+                                                            ? 'bg-rose-400'
                                                             : 'bg-orange-400'
                                                     }`}
                                                 />
