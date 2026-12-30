@@ -67,7 +67,7 @@ export interface RippleActiveConfig {
     emerg_stop_usd?: number;
 }
 
-export type RipplePresetId = 'SAFE_STANDARD' | 'TURBO_MAX' | 'NEWS_GUARD' | 'CUSTOM';
+export type RipplePresetId = 'SAFE_STANDARD' | 'ULTRA_SAFE' | 'TURBO_MAX' | 'NEWS_GUARD' | 'CUSTOM';
 
 export interface ScheduledPresetInfo {
     preset: 'TURBO_MAX' | 'NEWS_GUARD';
@@ -201,7 +201,7 @@ export default function RippleSciFiDashboard({
     const [hoveredLeg, setHoveredLeg] = useState<number | null>(null);
 
     // Preset & Customize UI states
-    const [selectedPresetDraft, setSelectedPresetDraft] = useState<'SAFE_STANDARD' | 'TURBO_MAX' | 'NEWS_GUARD'>('SAFE_STANDARD');
+    const [selectedPresetDraft, setSelectedPresetDraft] = useState<'SAFE_STANDARD' | 'ULTRA_SAFE' | 'TURBO_MAX' | 'NEWS_GUARD'>('SAFE_STANDARD');
     const [presetTimingMode, setPresetTimingMode] = useState<'now' | 'schedule'>('now');
     const [presetDurationMin, setPresetDurationMin] = useState<number>(60); // 0 = unlimited (TURBO_MAX when balance >= 30,000)
     const [presetStartLocal, setPresetStartLocal] = useState<string>(() => {
@@ -593,6 +593,7 @@ export default function RippleSciFiDashboard({
     };
 
     const isV110OrHigher = Boolean(eaState?.ea_version && compareVersions(eaState.ea_version, '1.10') >= 0);
+    const isV114OrHigher = Boolean(eaState?.ea_version && compareVersions(eaState.ea_version, '1.14') >= 0);
 
     const TURBO_ALWAYS_ON_MIN_BAL = 30000;
     const canTurboAlwaysOn = (eaState?.balance ?? 0) >= TURBO_ALWAYS_ON_MIN_BAL;
@@ -605,6 +606,12 @@ export default function RippleSciFiDashboard({
         if (eaState?.paused) return 'NEWS_GUARD';
         if (eaState?.active_config?.close_pos_leg1 && Number(eaState?.active_config?.lot_size || 0.01) >= 0.02) {
             return 'TURBO_MAX';
+        }
+        if (
+            Number((eaState?.active_config as any)?.overlap_mode || 0) === 1 &&
+            Number((eaState?.active_config as any)?.bank_boost_streak || 0) >= 3
+        ) {
+            return 'ULTRA_SAFE';
         }
         return 'SAFE_STANDARD';
     })();
@@ -635,6 +642,7 @@ export default function RippleSciFiDashboard({
     };
 
     const getPresetLabel = (p: string) => {
+        if (p === 'ULTRA_SAFE') return 'ULTRA SAFE';
         if (p === 'TURBO_MAX') return 'TURBO MAX';
         if (p === 'NEWS_GUARD') return 'NEWS GUARD';
         if (p === 'CUSTOM') return 'CUSTOM';
@@ -654,6 +662,12 @@ export default function RippleSciFiDashboard({
             rescue_sl_usd: 15,
             rescue_timeout_min: 180,
             trim_gate_mode: 2,
+            overlap_mode: 0,
+            overlap_radius_pts: 500,
+            overlap_max_legs: 2,
+            overlap_min_orders: 6,
+            bank_boost_streak: 0,
+            bank_boost_ratio: 0.95,
         };
 
         if (selectedPresetDraft === 'SAFE_STANDARD') {
@@ -665,6 +679,27 @@ export default function RippleSciFiDashboard({
                     action: eaState?.paused ? 'RESUME' : '',
                 },
                 'สลับเป็นโหมด SAFE STANDARD เรียบร้อยแล้ว'
+            );
+            setConfirmPresetDialog(false);
+            setActiveDrawer(null);
+            return;
+        }
+
+        if (selectedPresetDraft === 'ULTRA_SAFE') {
+            sendCommand(
+                {
+                    ...safeRevertConfig,
+                    overlap_mode: 1,
+                    overlap_radius_pts: 500,
+                    overlap_max_legs: 2,
+                    overlap_min_orders: 6,
+                    bank_boost_streak: 3,
+                    bank_boost_ratio: 0.95,
+                    active_preset: 'ULTRA_SAFE',
+                    scheduled_preset: null,
+                    action: eaState?.paused ? 'RESUME' : '',
+                },
+                'สลับเป็นโหมด ULTRA SAFE (Low-DD) เรียบร้อยแล้ว'
             );
             setConfirmPresetDialog(false);
             setActiveDrawer(null);
@@ -1023,6 +1058,8 @@ export default function RippleSciFiDashboard({
                                     'font-bold truncate',
                                     activePresetId === 'TURBO_MAX'
                                         ? 'text-orange-400'
+                                        : activePresetId === 'ULTRA_SAFE'
+                                        ? 'text-cyan-300'
                                         : activePresetId === 'NEWS_GUARD'
                                         ? 'text-rose-300'
                                         : activePresetId === 'CUSTOM'
@@ -1032,6 +1069,8 @@ export default function RippleSciFiDashboard({
                             >
                                 {activePresetId === 'TURBO_MAX'
                                     ? 'TURBO MAX'
+                                    : activePresetId === 'ULTRA_SAFE'
+                                    ? 'ULTRA SAFE'
                                     : activePresetId === 'NEWS_GUARD'
                                     ? 'NEWS GUARD'
                                     : activePresetId === 'CUSTOM'
@@ -1218,8 +1257,8 @@ export default function RippleSciFiDashboard({
                             </span>
                         </div>
 
-                        {/* 2 Main Trading Presets + NEWS GUARD Utility */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {/* Trading Presets + NEWS GUARD Utility */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                             {/* Preset 1: SAFE STANDARD */}
                             <button
                                 type="button"
@@ -1240,7 +1279,42 @@ export default function RippleSciFiDashboard({
                                     )}
                                 </div>
                                 <p className="text-[10px] font-sans text-slate-400 leading-relaxed">
-                                    ค่ามาตรฐาน 24 ชม. (Lot 0.01 + LINEAR 350 + Lock 20/18 + SL 15) เหมาะกับทุน ≥ 20,000 USC
+                                    ค่ามาตรฐาน v1.13.1/1.14 (Lot 0.01 + LINEAR 350 + TP 12/10 + FC -25/100) กำไรสูงสุดสายเซฟ
+                                </p>
+                            </button>
+
+                            {/* Preset 2: ULTRA SAFE (LOW DD - v1.14+) */}
+                            <button
+                                type="button"
+                                disabled={!isV114OrHigher}
+                                onClick={() => setSelectedPresetDraft('ULTRA_SAFE')}
+                                className={cn(
+                                    'text-left rounded-xl p-3 border transition-all space-y-1',
+                                    !isV114OrHigher
+                                        ? 'bg-slate-900/40 border-slate-800 opacity-60 cursor-not-allowed'
+                                        : selectedPresetDraft === 'ULTRA_SAFE'
+                                        ? 'bg-cyan-950/45 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.22)]'
+                                        : 'bg-slate-900/70 border-slate-800 hover:border-cyan-500/40'
+                                )}
+                            >
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="text-xs font-bold text-cyan-300">2. ULTRA SAFE</span>
+                                    {!isV114OrHigher ? (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                                            ต้อง v1.14+
+                                        </span>
+                                    ) : activePresetId === 'ULTRA_SAFE' ? (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                                            ใช้งานอยู่
+                                        </span>
+                                    ) : (
+                                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">
+                                            Low DD
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-[10px] font-sans text-slate-400 leading-relaxed">
+                                    เน้นปลอดภัยสุด (HoldSide 2x6 + BankBoost 3x→95%) กด DD 5M เหลือ ~$3,408 เหมาะกับทุนน้อย
                                 </p>
                             </button>
 
@@ -1265,7 +1339,7 @@ export default function RippleSciFiDashboard({
                             >
                                 <div className="flex items-center justify-between gap-1">
                                     <span className="text-xs font-bold text-orange-400 flex items-center gap-1">
-                                        <Zap className="w-3.5 h-3.5" /> 2. TURBO MAX
+                                        <Zap className="w-3.5 h-3.5" /> 3. TURBO MAX
                                     </span>
                                     {!isV110OrHigher ? (
                                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
@@ -1305,7 +1379,7 @@ export default function RippleSciFiDashboard({
                                 )}
                             >
                                 <div className="flex items-center justify-between gap-1">
-                                    <span className="text-xs font-bold text-rose-300">3. NEWS GUARD</span>
+                                    <span className="text-xs font-bold text-rose-300">4. NEWS GUARD</span>
                                     {activePresetId === 'NEWS_GUARD' && (
                                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
                                             ใช้งานอยู่
@@ -1358,7 +1432,7 @@ export default function RippleSciFiDashboard({
                         )}
 
                         {/* Timing & Duration Controls (for TURBO_MAX or NEWS_GUARD) */}
-                        {selectedPresetDraft !== 'SAFE_STANDARD' && (
+                        {selectedPresetDraft !== 'SAFE_STANDARD' && selectedPresetDraft !== 'ULTRA_SAFE' && (
                             <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3 space-y-3 text-xs">
                                 {/* Start Timing: Now vs Schedule */}
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1483,6 +1557,7 @@ export default function RippleSciFiDashboard({
                                     disabled={
                                         saving ||
                                         isBtnBlocked ||
+                                        (selectedPresetDraft === 'ULTRA_SAFE' && !isV114OrHigher) ||
                                         (selectedPresetDraft === 'TURBO_MAX' && !isV110OrHigher)
                                     }
                                     onClick={() => setConfirmPresetDialog(true)}
@@ -1510,6 +1585,8 @@ export default function RippleSciFiDashboard({
                                         ? 'รอไม้ RESCUE LEG 17 ปิดก่อนเปิด TURBO MAX'
                                         : selectedPresetDraft === 'SAFE_STANDARD'
                                         ? 'สลับกลับเป็น SAFE STANDARD'
+                                        : selectedPresetDraft === 'ULTRA_SAFE'
+                                        ? 'เปิดใช้งาน ULTRA SAFE (Low-DD)'
                                         : presetTimingMode === 'schedule'
                                         ? `ตั้งเวลาล่วงหน้า ${getPresetLabel(selectedPresetDraft)}`
                                         : `เปิดใช้งาน ${getPresetLabel(selectedPresetDraft)}`}
