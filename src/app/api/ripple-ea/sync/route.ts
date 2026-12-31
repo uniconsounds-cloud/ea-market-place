@@ -62,6 +62,43 @@ export async function POST(req: Request) {
                 }
             } catch {}
         }
+        let existingDailyPnl: [number, number, number][] = [];
+        let existingHourlyPnl: [number, number, number][] = [];
+        if (existingStateRow?.system_code) {
+            try {
+                const prev = JSON.parse(existingStateRow.system_code);
+                if (Array.isArray(prev?.daily_pnl)) existingDailyPnl = prev.daily_pnl;
+                if (Array.isArray(prev?.hourly_pnl)) existingHourlyPnl = prev.hourly_pnl;
+            } catch {}
+        }
+
+        // Upsert helper for Delta-Sync daily_pnl (30 trading days) & hourly_pnl (48 hours)
+        const mergeTupleSeries = (
+            existing: [number, number, number][],
+            incoming: any,
+            maxItems: number
+        ): [number, number, number][] => {
+            if (!Array.isArray(incoming) || incoming.length === 0) return existing;
+            const map = new Map<number, [number, number, number]>();
+            for (const row of existing) {
+                if (Array.isArray(row) && row.length >= 3) {
+                    const k = Number(row[0] || 0);
+                    if (k > 0) map.set(k, [k, Number(row[1] || 0), Number(row[2] || 0)]);
+                }
+            }
+            for (const row of incoming) {
+                if (Array.isArray(row) && row.length >= 3) {
+                    const k = Number(row[0] || 0);
+                    if (k > 0) map.set(k, [k, Number(row[1] || 0), Number(row[2] || 0)]);
+                }
+            }
+            return Array.from(map.values())
+                .sort((a, b) => a[0] - b[0])
+                .slice(-maxItems);
+        };
+        const mergedDailyPnl = mergeTupleSeries(existingDailyPnl, body.daily_pnl, 30);
+        const mergedHourlyPnl = mergeTupleSeries(existingHourlyPnl, body.hourly_pnl, 48);
+
         const getRoundKey = (r: any): string => {
             if (Array.isArray(r)) {
                 return `${r[0] ?? ''}|${r[1] ?? ''}|${Number(r[2] ?? 0).toFixed(2)}|${r[4] ?? ''}`;
@@ -286,6 +323,13 @@ export async function POST(req: Request) {
                 : {}),
             rescue_sl_streak: Number(body.rescue_sl_streak || 0),
             rescue_drain_usd: Number(body.rescue_drain_usd || 0),
+            ...(body.rescue_profit !== undefined
+                ? {
+                      rescue_profit: Number(body.rescue_profit || 0),
+                      rescue_sl_eff: Number(body.rescue_sl_eff || 15),
+                      rescue_tp_start: Number(body.rescue_tp_start || 12),
+                  }
+                : {}),
             early_active: Boolean(body.early_active),
             early_signals: Number(body.early_signals || 0),
             early_s1: Boolean(body.early_s1),
@@ -298,6 +342,8 @@ export async function POST(req: Request) {
             sync_interval_sec: adaptiveInterval,
             legs: normalizedLegs,
             round_history: mergedRoundHistory,
+            ...(mergedDailyPnl.length > 0 ? { daily_pnl: mergedDailyPnl } : {}),
+            ...(mergedHourlyPnl.length > 0 ? { hourly_pnl: mergedHourlyPnl } : {}),
             active_config: (body.active_config && Object.keys(body.active_config).length > 0) ? body.active_config : existingActiveConfig,
             ...(Array.isArray(body.open_orders)
                 ? {

@@ -124,6 +124,9 @@ export interface RippleEAState {
     fc_win_budget?: number;
     rescue_sl_streak: number;
     rescue_drain_usd: number;
+    rescue_profit?: number;
+    rescue_sl_eff?: number;
+    rescue_tp_start?: number;
     early_active: boolean;
     early_signals: number;
     early_s1?: boolean;
@@ -136,6 +139,8 @@ export interface RippleEAState {
     sync_interval_sec?: number;
     legs?: RippleLegItem[];
     round_history?: RoundHistoryTuple[] | null;
+    daily_pnl?: [number, number, number][] | null;
+    hourly_pnl?: [number, number, number][] | null;
     active_config?: RippleActiveConfig;
     open_orders?: [string, number, number][];
     market_regime?: RippleMarketRegime | null;
@@ -463,13 +468,28 @@ export default function RippleSciFiDashboard({
                 }
             }
 
-            // Rescue Leg 17 outer amber ring
+            // Rescue Leg 17 outer ring (brighter, thicker, side-colored accent)
             const rescueItem = legs[maxLegs];
             const rescueActive = activeLeg > maxLegs || (rescueItem && rescueItem.orders > 0);
             if (rescueActive) {
                 const r17 = 163;
                 const rOrd = rescueItem?.orders || 0;
+                const rSide = rescueItem?.side || (activeLeg > maxLegs ? st?.active_side : 'NONE');
+                const rAccent = rSide === 'BUY' ? '#38bdf8' : rSide === 'SELL' ? '#fb7185' : '#ffb800';
                 const rescueRot = -Math.PI / 2 - tick * 0.01;
+                // Subtle side-tinted outer halo
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(cx, cy, r17 + 5, 0, Math.PI * 2);
+                ctx.strokeStyle = rSide === 'BUY'
+                    ? 'rgba(56, 189, 248, 0.24)'
+                    : rSide === 'SELL'
+                    ? 'rgba(251, 113, 133, 0.24)'
+                    : 'rgba(255, 184, 0, 0.20)';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([4, 5]);
+                ctx.stroke();
+                ctx.restore();
                 for (let o = 0; o < totalSegs; o++) {
                     const startA = rescueRot + o * segSpan + gap / 2;
                     const endA = rescueRot + (o + 1) * segSpan - gap / 2;
@@ -477,12 +497,12 @@ export default function RippleSciFiDashboard({
                     ctx.save();
                     ctx.beginPath();
                     ctx.arc(cx, cy, r17, startA, endA);
-                    ctx.strokeStyle = isFilled ? '#ffb800' : 'rgba(255, 184, 0, 0.18)';
+                    ctx.strokeStyle = isFilled ? '#fbbf24' : 'rgba(251, 191, 36, 0.30)';
                     ctx.lineCap = 'round';
-                    ctx.lineWidth = isFilled ? 3.4 : 1.6;
+                    ctx.lineWidth = isFilled ? 4.2 : 1.9;
                     if (isFilled) {
-                        ctx.shadowColor = '#ffb800';
-                        ctx.shadowBlur = 10;
+                        ctx.shadowColor = rAccent;
+                        ctx.shadowBlur = 11;
                     }
                     ctx.stroke();
                     ctx.restore();
@@ -1947,7 +1967,11 @@ export default function RippleSciFiDashboard({
                                     }`}
                                 >
                                     {(eaState?.current_leg || 0) > maxLegs
-                                        ? `RESCUE LEG ${eaState?.current_leg}`
+                                        ? `RESCUE ${eaState?.current_leg}${
+                                              eaState?.active_side && eaState.active_side !== 'NONE' && eaState.active_side !== 'WAIT'
+                                                  ? ` • ${eaState.active_side}`
+                                                  : ''
+                                          }`
                                         : `LEG ${eaState?.current_leg || 0}/${maxLegs} • ${
                                               eaState?.active_side || 'WAIT'
                                           }`}
@@ -1962,6 +1986,51 @@ export default function RippleSciFiDashboard({
                                 <span className="text-[10px] font-mono text-slate-400 mt-0.5">
                                     Ord {eaState?.active_leg_orders ?? 0}/7
                                 </span>
+                                {(() => {
+                                    const rItem = eaState?.legs?.[maxLegs];
+                                    const isRes = (eaState?.current_leg || 0) > maxLegs || Boolean(rItem && rItem.orders > 0);
+                                    if (!isRes) return null;
+                                    const rPnl =
+                                        eaState?.rescue_profit !== undefined
+                                            ? Number(eaState.rescue_profit)
+                                            : Number(rItem?.profit ?? 0);
+                                    const rSl = Math.max(1, Number(eaState?.rescue_sl_eff || 15));
+                                    const rTp = Math.max(1, Number(eaState?.rescue_tp_start || 12));
+                                    const pct = Math.max(0, Math.min(100, ((rPnl + rSl) / (rSl + rTp)) * 100));
+                                    const zeroPct = (rSl / (rSl + rTp)) * 100;
+                                    return (
+                                        <div className="mt-1 flex flex-col items-center w-[108px]">
+                                            <span
+                                                className={`text-[9px] font-mono font-bold tabular-nums ${
+                                                    rPnl >= 0 ? 'text-cyan-300' : 'text-amber-300'
+                                                }`}
+                                            >
+                                                R17: {rPnl >= 0 ? '+' : '-'}{Math.abs(rPnl).toFixed(2)}
+                                            </span>
+                                            <div className="relative w-full h-[4px] mt-0.5 rounded-full bg-slate-800/90 overflow-hidden border border-slate-700/60">
+                                                <div
+                                                    style={{ left: `${zeroPct.toFixed(1)}%` }}
+                                                    className="absolute top-0 bottom-0 w-[1px] bg-slate-400/70"
+                                                />
+                                                <div
+                                                    style={{
+                                                        left: `${pct.toFixed(1)}%`,
+                                                        transform: 'translateX(-50%)',
+                                                    }}
+                                                    className={`absolute -top-[1px] w-[6px] h-[6px] rounded-full ${
+                                                        rPnl >= 0
+                                                            ? 'bg-cyan-300 shadow-[0_0_6px_rgba(34,211,238,0.9)]'
+                                                            : 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]'
+                                                    }`}
+                                                />
+                                            </div>
+                                            <div className="w-full flex justify-between text-[6.5px] font-mono text-slate-500 mt-[1px] tabular-nums">
+                                                <span>-{rSl.toFixed(0)}</span>
+                                                <span>+{rTp.toFixed(0)}</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })()}
                             </div>
                         </div>
 
@@ -2644,6 +2713,8 @@ export default function RippleSciFiDashboard({
             {/* Bottom Closed Cycle History Bar (Matched to Vortex RoundHistoryBar) */}
             <RoundHistoryBar
                 rounds={eaState?.round_history}
+                dailyPnl={eaState?.daily_pnl}
+                hourlyPnl={eaState?.hourly_pnl}
                 currency={eaState?.currency || 'USD'}
             />
 
